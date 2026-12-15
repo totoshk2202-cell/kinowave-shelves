@@ -292,7 +292,7 @@ print(f"Saved {SHELVES_JSON} with {len(result['ratings'])} KP ratings.", flush=T
 
 # Auto-check watch mirrors and keep fastest live mirror first in config.json
 def refresh_watch_mirrors():
-    import urllib.parse
+    import time, urllib.request, urllib.parse
     pool = [
         "https://flicksbar.lol",
         "https://kinokino.top",
@@ -303,7 +303,7 @@ def refresh_watch_mirrors():
         "https://flicksbar.fun",
         "https://sspoisk.ru",
     ]
-    cfg_path = os.path.join(REPO_ROOT, "config.json")
+    cfg_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config.json")
     try:
         with open(cfg_path, "r", encoding="utf-8") as f:
             existing = json.load(f).get("watchMirrors") or []
