@@ -290,60 +290,52 @@ with open(SHELVES_JSON, "w", encoding="utf-8") as f:
 
 print(f"Saved {SHELVES_JSON} with {len(result['ratings'])} KP ratings.", flush=True)
 
-# Auto-check watch mirrors and keep fastest live mirror first in config.json
+# Auto-check watch mirrors (rejects ad-parking pages) and keeps kinokino.win as fallback
 def refresh_watch_mirrors():
-    import time, urllib.request, urllib.parse
+    import time, urllib.request
     pool = [
-        "https://flicksbar.lol",
-        "https://kinokino.top",
-        "https://flcksbr.xyz",
         "https://kinokino.win",
+        "https://www.sspoisk.ru",
         "https://fixtyflux.cfd",
-        "https://flicksbar.top",
-        "https://flicksbar.fun",
-        "https://sspoisk.ru",
     ]
+    bad_markers = ("quickresultseeker", "ad-overlay", "google-ad-bottom", "safeframe.html")
     cfg_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config.json")
+    existing_cfg = {}
     try:
         with open(cfg_path, "r", encoding="utf-8") as f:
-            existing = json.load(f).get("watchMirrors") or []
-        for m in existing:
-            if m not in pool:
-                pool.append(m)
+            existing_cfg = json.load(f)
     except Exception:
-        pass
-
+        existing_cfg = {}
     live = []
-    for base in pool:
-        t0 = time.time()
+    for m in pool:
         try:
             req = urllib.request.Request(
-                base + "/film/258687/",
-                headers={"User-Agent": "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/130.0.0.0 Mobile Safari/537.36"}
+                m + "/film/326/",
+                headers={"User-Agent": "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126.0 Mobile Safari/537.36"},
             )
-            with urllib.request.urlopen(req, timeout=8) as r:
-                if r.status == 200:
-                    final_host = (urllib.parse.urlparse(r.geturl()).hostname or "").lower()
-                    base_host = (urllib.parse.urlparse(base).hostname or "").lower()
-                    body = r.read(4096)
-                    if len(body) >= 1000 and (final_host == base_host or final_host.endswith("." + base_host)):
-                        ms = int((time.time() - t0) * 1000)
-                        live.append((ms, base))
-                        print(f"Mirror LIVE ({ms}ms): {base}", flush=True)
+            t0 = time.time()
+            with urllib.request.urlopen(req, timeout=7) as resp:
+                body = resp.read(30000).decode("utf-8", "ignore").lower()
+                if resp.status == 200 and len(body) > 2000 and not any(b in body for b in bad_markers):
+                    live.append((time.time() - t0, m))
         except Exception:
             pass
-
-    if live:
-        live.sort(key=lambda x: x[0])
-        ordered = [m for _, m in live]
-        for fallback in ("https://flicksbar.lol", "https://kinokino.top", "https://flcksbr.xyz"):
-            if fallback not in ordered:
-                ordered.append(fallback)
-        with open(cfg_path, "w", encoding="utf-8") as f:
-            json.dump({"watchMirrors": ordered[:6]}, f, ensure_ascii=False, indent=2)
-            f.write("\n")
-        print(f"Updated config.json watchMirrors: {ordered[:6]}", flush=True)
-    else:
-        print("No mirrors responded from Actions runner; keeping existing config.json", flush=True)
+    ordered = [m for _, m in sorted(live, key=lambda x: x[0])]
+    for fb in pool:
+        if fb not in ordered:
+            ordered.append(fb)
+    existing_cfg["watchMirrors"] = ordered[:5]
+    if "torrentParsers" not in existing_cfg:
+        existing_cfg["torrentParsers"] = [
+            "https://jac.red",
+            "https://jacred.su",
+            "https://jac-red.ru",
+            "https://crab.rip",
+            "https://lampa.app",
+        ]
+    with open(cfg_path, "w", encoding="utf-8") as f:
+        json.dump(existing_cfg, f, ensure_ascii=False, indent=2)
+        f.write("\n")
+    print(f"Updated config.json watchMirrors: {ordered[:5]}", flush=True)
 
 refresh_watch_mirrors()
