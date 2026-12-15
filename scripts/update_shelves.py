@@ -289,3 +289,61 @@ with open(SHELVES_JSON, "w", encoding="utf-8") as f:
     json.dump(result, f, ensure_ascii=False, separators=(",", ":"))
 
 print(f"Saved {SHELVES_JSON} with {len(result['ratings'])} KP ratings.", flush=True)
+
+# Auto-check watch mirrors and keep fastest live mirror first in config.json
+def refresh_watch_mirrors():
+    import urllib.parse
+    pool = [
+        "https://flicksbar.lol",
+        "https://kinokino.top",
+        "https://flcksbr.xyz",
+        "https://kinokino.win",
+        "https://fixtyflux.cfd",
+        "https://flicksbar.top",
+        "https://flicksbar.fun",
+        "https://sspoisk.ru",
+    ]
+    cfg_path = os.path.join(REPO_ROOT, "config.json")
+    try:
+        with open(cfg_path, "r", encoding="utf-8") as f:
+            existing = json.load(f).get("watchMirrors") or []
+        for m in existing:
+            if m not in pool:
+                pool.append(m)
+    except Exception:
+        pass
+
+    live = []
+    for base in pool:
+        t0 = time.time()
+        try:
+            req = urllib.request.Request(
+                base + "/film/258687/",
+                headers={"User-Agent": "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/130.0.0.0 Mobile Safari/537.36"}
+            )
+            with urllib.request.urlopen(req, timeout=8) as r:
+                if r.status == 200:
+                    final_host = (urllib.parse.urlparse(r.geturl()).hostname or "").lower()
+                    base_host = (urllib.parse.urlparse(base).hostname or "").lower()
+                    body = r.read(4096)
+                    if len(body) >= 1000 and (final_host == base_host or final_host.endswith("." + base_host)):
+                        ms = int((time.time() - t0) * 1000)
+                        live.append((ms, base))
+                        print(f"Mirror LIVE ({ms}ms): {base}", flush=True)
+        except Exception:
+            pass
+
+    if live:
+        live.sort(key=lambda x: x[0])
+        ordered = [m for _, m in live]
+        for fallback in ("https://flicksbar.lol", "https://kinokino.top", "https://flcksbr.xyz"):
+            if fallback not in ordered:
+                ordered.append(fallback)
+        with open(cfg_path, "w", encoding="utf-8") as f:
+            json.dump({"watchMirrors": ordered[:6]}, f, ensure_ascii=False, indent=2)
+            f.write("\n")
+        print(f"Updated config.json watchMirrors: {ordered[:6]}", flush=True)
+    else:
+        print("No mirrors responded from Actions runner; keeping existing config.json", flush=True)
+
+refresh_watch_mirrors()
