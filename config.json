@@ -1,9 +1,14 @@
 {
   "watchMirrors": [
-    "https://flicksbar.lol",
-    "https://kinokino.top",
-    "https://flcksbr.xyz",
     "https://kinokino.win",
+    "https://www.sspoisk.ru",
     "https://fixtyflux.cfd"
+  ],
+  "torrentParsers": [
+    "https://jac.red",
+    "https://jacred.su",
+    "https://jac-red.ru",
+    "https://crab.rip",
+    "https://lampa.app"
   ]
 }
