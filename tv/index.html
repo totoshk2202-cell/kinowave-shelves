@@ -1,0 +1,478 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1920,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>KinoWave TV</title>
+<style>
+:root{
+  --bg:#09090c;
+  --surface:#141419;
+  --surface2:#1e1e26;
+  --surface3:#2a2a35;
+  --text:#ffffff;
+  --text2:#d4d4dc;
+  --muted:#8d8d9b;
+  --accent:#ff5500;
+  --accent2:#ff7828;
+  --green:#3bb33b;
+  --gold:#e3b34c;
+  --line:rgba(255,255,255,.09);
+}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{
+  width:100%;height:100%;overflow:hidden;
+  background:var(--bg);color:var(--text);
+  font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;
+  font-size:18px;line-height:1.35;
+}
+button{
+  font:inherit;color:inherit;background:none;border:0;cursor:pointer;outline:none;
+}
+[hidden]{display:none !important}
+
+/* TV Focus ring */
+.focusable{
+  transition:transform .14s ease, box-shadow .14s ease, background .14s ease, border-color .14s ease;
+}
+.focusable.tv-focus,
+.focusable:focus{
+  outline:none;
+  box-shadow:0 0 0 3px var(--accent), 0 10px 28px rgba(255,85,0,.35);
+}
+
+/* Main layout */
+.tv-shell{
+  display:flex;width:100vw;height:100vh;overflow:hidden;
+}
+
+/* Sidebar */
+.tv-sidebar{
+  width:248px;flex:0 0 248px;
+  background:linear-gradient(180deg,#111116 0%,#0b0b0f 100%);
+  border-right:1px solid var(--line);
+  padding:28px 18px;
+  display:flex;flex-direction:column;gap:8px;
+  z-index:10;
+}
+.tv-brand{
+  display:flex;align-items:center;gap:12px;
+  padding:8px 12px 22px;margin-bottom:8px;
+  border-bottom:1px solid var(--line);
+}
+.tv-logo{
+  width:42px;height:42px;border-radius:12px;
+  background:linear-gradient(135deg,#ff5500,#ff9422);
+  display:flex;align-items:center;justify-content:center;
+  font-weight:900;font-size:20px;color:#fff;letter-spacing:-1px;
+  box-shadow:0 6px 18px rgba(255,85,0,.4);
+}
+.tv-brand-text{font-size:22px;font-weight:900;letter-spacing:-.4px}
+.tv-brand-sub{font-size:12px;color:var(--muted);font-weight:600;margin-top:1px}
+
+.nav-btn{
+  display:flex;align-items:center;gap:14px;
+  width:100%;padding:14px 16px;border-radius:14px;
+  font-size:18px;font-weight:700;color:var(--text2);
+  text-align:left;background:transparent;
+}
+.nav-btn .ico{width:24px;text-align:center;font-size:20px;opacity:.85}
+.nav-btn[aria-current="page"]{
+  background:rgba(255,85,0,.16);color:#fff;
+}
+.nav-btn[aria-current="page"] .ico{opacity:1}
+.nav-btn.tv-focus,.nav-btn:focus{
+  background:var(--accent);color:#fff;transform:scale(1.03);
+}
+.sidebar-foot{
+  margin-top:auto;padding:12px 12px 0;border-top:1px solid var(--line);
+  font-size:13px;color:var(--muted);line-height:1.45;
+}
+
+/* Main content scroll area */
+.tv-main{
+  flex:1;min-width:0;height:100vh;overflow-y:auto;overflow-x:hidden;
+  padding:28px 36px 60px;
+  scroll-behavior:smooth;
+}
+.tv-main::-webkit-scrollbar{width:6px}
+.tv-main::-webkit-scrollbar-thumb{background:rgba(255,255,255,.15);border-radius:3px}
+
+/* Hero banner */
+.hero{
+  position:relative;height:340px;border-radius:22px;overflow:hidden;
+  background:linear-gradient(120deg,#1f130d 0%,#14141d 60%,#0f0f15 100%);
+  border:1px solid var(--line);margin-bottom:30px;
+  display:flex;align-items:flex-end;padding:30px 36px;
+}
+.hero-bg{
+  position:absolute;right:0;top:0;width:55%;height:100%;
+  object-fit:cover;opacity:.38;
+  mask-image:linear-gradient(90deg,transparent 0%,rgba(0,0,0,.95) 55%);
+  -webkit-mask-image:linear-gradient(90deg,transparent 0%,rgba(0,0,0,.95) 55%);
+}
+.hero-content{position:relative;z-index:2;max-width:68%}
+.hero-badge{
+  display:inline-block;padding:4px 12px;border-radius:999px;
+  background:rgba(255,85,0,.22);color:#ff8a47;font-size:13px;font-weight:800;
+  margin-bottom:10px;text-transform:uppercase;letter-spacing:.6px;
+}
+.hero-title{font-size:38px;font-weight:900;line-height:1.1;margin-bottom:10px}
+.hero-meta{font-size:17px;color:var(--text2);margin-bottom:18px;display:flex;gap:14px;align-items:center}
+.hero-score{
+  background:var(--green);color:#fff;font-weight:800;font-size:15px;
+  padding:3px 9px;border-radius:7px;
+}
+.hero-actions{display:flex;gap:14px}
+.btn-primary{
+  background:linear-gradient(135deg,var(--accent),var(--accent2));
+  color:#fff;font-weight:800;font-size:18px;
+  padding:13px 28px;border-radius:14px;
+}
+.btn-secondary{
+  background:var(--surface2);color:#fff;font-weight:700;font-size:17px;
+  padding:13px 22px;border-radius:14px;border:1px solid var(--line);
+}
+.btn-primary.tv-focus,.btn-secondary.tv-focus{transform:scale(1.05)}
+
+/* Shelves */
+.shelf-block{margin-bottom:30px}
+.shelf-head{
+  display:flex;align-items:center;justify-content:space-between;
+  margin-bottom:14px;
+}
+.shelf-title{font-size:23px;font-weight:800}
+.shelf-more{
+  padding:6px 14px;border-radius:10px;background:var(--surface2);
+  font-size:15px;font-weight:700;color:var(--text2);
+}
+.shelf-more.tv-focus{background:var(--accent);color:#fff}
+.shelf-row{
+  display:flex;gap:18px;overflow-x:auto;padding:8px 6px 14px;
+  scroll-behavior:smooth;
+}
+.shelf-row::-webkit-scrollbar{height:0}
+
+/* Cards */
+.card{
+  flex:0 0 184px;width:184px;display:flex;flex-direction:column;
+  text-align:left;border-radius:14px;background:transparent;
+}
+.card.tv-focus{transform:scale(1.06);z-index:3}
+.card-poster{
+  position:relative;width:100%;aspect-ratio:2/3;border-radius:14px;overflow:hidden;
+  background:var(--surface2);border:1px solid var(--line);
+}
+.card-poster img{
+  width:100%;height:100%;object-fit:cover;display:block;opacity:0;transition:opacity .2s;
+}
+.card-poster img.loaded{opacity:1}
+.poster-fb{
+  position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  padding:14px;text-align:center;background:linear-gradient(155deg,#1f1f2a,#121218);
+}
+.poster-fb-mark{font-size:34px;font-weight:900;color:var(--accent);margin-bottom:6px}
+.poster-fb-name{font-size:14px;font-weight:700;color:var(--text2);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.card-score{
+  position:absolute;top:8px;left:8px;padding:3px 8px;border-radius:7px;
+  font-size:14px;font-weight:800;color:#fff;background:#555;
+}
+.card-score.high{background:var(--green)}
+.card-score.gold{background:linear-gradient(135deg,#e3b34c,#b87d22);color:#111}
+.card-title{
+  margin-top:9px;font-size:16px;font-weight:700;color:#fff;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.card-sub{
+  margin-top:2px;font-size:13px;color:var(--muted);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+
+/* Catalog section */
+.section-head{
+  display:flex;align-items:center;justify-content:space-between;margin-bottom:18px;
+}
+.section-title{font-size:30px;font-weight:900}
+.filter-row{
+  display:flex;flex-wrap:wrap;gap:10px;margin-bottom:14px;align-items:center;
+}
+.chip{
+  padding:9px 18px;border-radius:12px;background:var(--surface2);
+  color:var(--text2);font-size:16px;font-weight:700;border:1px solid var(--line);
+}
+.chip[aria-pressed="true"]{
+  background:rgba(255,85,0,.22);border-color:var(--accent);color:#fff;
+}
+.chip.tv-focus{background:var(--accent);color:#fff;transform:scale(1.04)}
+
+.genre-drawer{
+  display:flex;flex-wrap:wrap;gap:8px;padding:14px;margin-bottom:16px;
+  background:var(--surface);border:1px solid var(--line);border-radius:16px;
+}
+
+.catalog-grid{
+  display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:20px 18px;
+  padding:8px 4px 20px;
+}
+.catalog-grid .card{width:100%;flex:none}
+
+.pager{
+  display:flex;align-items:center;justify-content:center;gap:20px;
+  margin-top:14px;padding:10px 0;
+}
+.pager-status{font-size:16px;color:var(--text2);font-weight:600}
+
+/* Search section */
+.search-bar{
+  display:flex;gap:14px;margin-bottom:18px;align-items:center;
+}
+.search-input{
+  flex:1;height:56px;padding:0 20px;border-radius:14px;
+  background:var(--surface2);border:2px solid var(--line);
+  color:#fff;font-size:21px;font-weight:600;outline:none;
+}
+.search-input:focus,.search-input.tv-focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(255,85,0,.35)}
+.osk{
+  background:var(--surface);border:1px solid var(--line);border-radius:16px;
+  padding:14px;margin-bottom:20px;
+}
+.osk-row{display:flex;gap:7px;margin-bottom:7px;justify-content:center}
+.osk-row:last-child{margin-bottom:0}
+.osk-key{
+  min-width:52px;height:46px;padding:0 12px;border-radius:10px;
+  background:var(--surface2);color:#fff;font-size:18px;font-weight:700;
+  border:1px solid var(--line);
+}
+.osk-key.wide{min-width:116px}
+.osk-key.tv-focus{background:var(--accent);transform:scale(1.08)}
+.search-status{font-size:16px;color:var(--muted);margin-bottom:14px}
+
+/* Settings */
+.settings-card{
+  background:var(--surface);border:1px solid var(--line);border-radius:18px;
+  padding:22px 26px;margin-bottom:18px;max-width:860px;
+}
+.settings-card h3{font-size:21px;font-weight:800;margin-bottom:8px}
+.settings-card p{font-size:15px;color:var(--muted);margin-bottom:14px}
+
+/* Detail Modal */
+.modal-backdrop{
+  position:fixed;inset:0;background:rgba(5,5,8,.92);z-index:50;
+  display:flex;align-items:center;justify-content:center;padding:40px;
+}
+.detail-box{
+  width:100%;max-width:1180px;background:var(--surface);
+  border:1px solid var(--line);border-radius:24px;padding:34px;
+  display:flex;gap:34px;position:relative;
+  box-shadow:0 24px 64px rgba(0,0,0,.75);
+}
+.detail-poster{
+  width:280px;flex:0 0 280px;aspect-ratio:2/3;border-radius:16px;overflow:hidden;
+  background:var(--surface2);border:1px solid var(--line);position:relative;
+}
+.detail-poster img{width:100%;height:100%;object-fit:cover;display:block}
+.detail-info{flex:1;min-width:0;display:flex;flex-direction:column}
+.detail-title{font-size:36px;font-weight:900;line-height:1.15;margin-bottom:12px}
+.detail-meta{font-size:18px;color:var(--text2);margin-bottom:18px;display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.detail-genres{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:22px}
+.detail-genre-tag{
+  padding:5px 12px;border-radius:9px;background:var(--surface2);
+  font-size:15px;color:var(--text2);font-weight:600;
+}
+.detail-note{font-size:16px;color:var(--muted);margin-bottom:26px;line-height:1.5}
+.detail-actions{display:flex;flex-wrap:wrap;gap:14px;margin-top:auto}
+
+/* Fullscreen Player Overlay */
+.player-overlay{
+  position:fixed;inset:0;background:#000;z-index:100;
+  display:flex;flex-direction:column;
+}
+.player-bar{
+  height:66px;padding:0 24px;
+  background:rgba(12,12,16,.92);border-bottom:1px solid var(--line);
+  display:flex;align-items:center;gap:14px;flex:0 0 66px;
+}
+.player-title{
+  font-size:19px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  margin-right:auto;
+}
+.player-frame{
+  flex:1;width:100%;border:0;background:#000;
+}
+
+.empty-box{
+  padding:32px;border-radius:16px;background:var(--surface);
+  border:1px solid var(--line);color:var(--muted);font-size:18px;text-align:center;
+}
+</style>
+</head>
+<body>
+<div class="tv-shell">
+  <aside class="tv-sidebar" aria-label="Меню">
+    <div class="tv-brand">
+      <div class="tv-logo">KW</div>
+      <div>
+        <div class="tv-brand-text">KinoWave</div>
+        <div class="tv-brand-sub">TV · LG webOS / MSX</div>
+      </div>
+    </div>
+    <button type="button" class="nav-btn focusable" data-section="home" aria-current="page">
+      <span class="ico">🏠</span><span>Главная</span>
+    </button>
+    <button type="button" class="nav-btn focusable" data-section="catalog">
+      <span class="ico">🎬</span><span>Каталог</span>
+    </button>
+    <button type="button" class="nav-btn focusable" data-section="search">
+      <span class="ico">🔍</span><span>Поиск</span>
+    </button>
+    <button type="button" class="nav-btn focusable" data-section="my">
+      <span class="ico">★</span><span>Моё</span>
+    </button>
+    <button type="button" class="nav-btn focusable" data-section="settings">
+      <span class="ico">⚙</span><span>Настройки</span>
+    </button>
+    <div class="sidebar-foot">
+      <div id="catalog-count-foot">Загрузка базы…</div>
+      <div style="margin-top:4px">Пульт: ↑↓←→ · OK · Назад</div>
+    </div>
+  </aside>
+
+  <main class="tv-main" id="tv-main">
+    <!-- HOME -->
+    <section id="sec-home">
+      <div class="hero" id="hero-box">
+        <img id="hero-bg" class="hero-bg" alt="">
+        <div class="hero-content">
+          <div class="hero-badge" id="hero-badge">Популярное сейчас</div>
+          <h1 class="hero-title" id="hero-title">KinoWave TV</h1>
+          <div class="hero-meta" id="hero-meta"></div>
+          <div class="hero-actions">
+            <button type="button" id="hero-watch-btn" class="btn-primary focusable">▶ Смотреть</button>
+            <button type="button" id="hero-info-btn" class="btn-secondary focusable">Подробнее</button>
+          </div>
+        </div>
+      </div>
+      <div id="home-shelves"></div>
+    </section>
+
+    <!-- CATALOG -->
+    <section id="sec-catalog" hidden>
+      <div class="section-head">
+        <h1 class="section-title" id="catalog-heading">Каталог</h1>
+      </div>
+      <div class="filter-row" id="cat-kinds">
+        <button type="button" class="chip focusable" data-kind="film" aria-pressed="true">Фильмы</button>
+        <button type="button" class="chip focusable" data-kind="series" aria-pressed="false">Сериалы</button>
+        <button type="button" class="chip focusable" data-kind="animation" aria-pressed="false">Мультфильмы</button>
+        <span style="width:12px"></span>
+        <button type="button" class="chip focusable" data-sort="0" aria-pressed="true">Популярные</button>
+        <button type="button" class="chip focusable" data-sort="1" aria-pressed="false">По рейтингу</button>
+        <button type="button" class="chip focusable" data-sort="2" aria-pressed="false">Новинки</button>
+      </div>
+      <div class="filter-row" id="cat-extra">
+        <button type="button" class="chip focusable" id="cat-genre-toggle">Жанр · Все ▾</button>
+        <button type="button" class="chip focusable" data-year="recent" aria-pressed="false">2024–2026</button>
+        <button type="button" class="chip focusable" data-year="2020s" aria-pressed="false">2020-е</button>
+        <button type="button" class="chip focusable" data-year="2010s" aria-pressed="false">2010-е</button>
+        <button type="button" class="chip focusable" data-year="classic" aria-pressed="false">Классика</button>
+        <button type="button" class="chip focusable" data-score="7" aria-pressed="false">7.0+</button>
+        <button type="button" class="chip focusable" data-score="8" aria-pressed="false">8.0+</button>
+        <button type="button" class="chip focusable" id="cat-reset">Сброс</button>
+      </div>
+      <div id="genre-drawer" class="genre-drawer" hidden></div>
+      <div id="catalog-grid" class="catalog-grid"></div>
+      <div id="catalog-empty" class="empty-box" hidden>Ничего не найдено по выбранным фильтрам.</div>
+      <div id="catalog-pager" class="pager" hidden>
+        <button type="button" id="cat-prev" class="chip focusable">← Назад</button>
+        <span id="cat-page-status" class="pager-status"></span>
+        <button type="button" id="cat-next" class="chip focusable">Дальше →</button>
+      </div>
+    </section>
+
+    <!-- SEARCH -->
+    <section id="sec-search" hidden>
+      <div class="section-head">
+        <h1 class="section-title">Поиск по каталогу (249 943)</h1>
+      </div>
+      <div class="search-bar">
+        <input id="search-input" class="search-input focusable" type="text" placeholder="Введите название фильма или сериала…" autocomplete="off">
+        <button type="button" id="search-clear" class="chip focusable">Очистить</button>
+        <button type="button" id="osk-lang" class="chip focusable">RU / EN</button>
+      </div>
+      <div id="osk" class="osk"></div>
+      <div id="search-status" class="search-status">Введите минимум 2 буквы с пульта или клавиатуры.</div>
+      <div id="search-grid" class="catalog-grid"></div>
+    </section>
+
+    <!-- MY -->
+    <section id="sec-my" hidden>
+      <div class="section-head">
+        <h1 class="section-title">Моё</h1>
+      </div>
+      <div class="shelf-block">
+        <div class="shelf-head"><h2 class="shelf-title">Буду смотреть</h2></div>
+        <div id="my-favs-empty" class="empty-box">Список избранного пуст. Нажмите «★ В избранное» в карточке любого фильма.</div>
+        <div id="my-favs-grid" class="catalog-grid"></div>
+      </div>
+      <div class="shelf-block">
+        <div class="shelf-head">
+          <h2 class="shelf-title">История просмотров</h2>
+          <button type="button" id="clear-history-btn" class="shelf-more focusable" hidden>Очистить историю</button>
+        </div>
+        <div id="my-hist-empty" class="empty-box">История просмотров пока пуста.</div>
+        <div id="my-hist-grid" class="catalog-grid"></div>
+      </div>
+    </section>
+
+    <!-- SETTINGS -->
+    <section id="sec-settings" hidden>
+      <div class="section-head">
+        <h1 class="section-title">Настройки KinoWave TV</h1>
+      </div>
+      <div class="settings-card">
+        <h3>Зеркало плеера</h3>
+        <p>Если видео не запускается на текущем зеркале, переключите на резервное.</p>
+        <div id="mirror-list" class="filter-row"></div>
+      </div>
+      <div class="settings-card">
+        <h3>О версии</h3>
+        <p id="settings-info">KinoWave TV 1.0.0 · Веб-версия для LG webOS / Media Station X</p>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- DETAIL MODAL -->
+<div id="detail-backdrop" class="modal-backdrop" hidden>
+  <div class="detail-box" role="dialog" aria-modal="true">
+    <div class="detail-poster" id="detail-poster"></div>
+    <div class="detail-info">
+      <h2 class="detail-title" id="detail-title"></h2>
+      <div class="detail-meta" id="detail-meta"></div>
+      <div class="detail-genres" id="detail-genres"></div>
+      <div class="detail-note" id="detail-note"></div>
+      <div class="detail-actions">
+        <button type="button" id="detail-watch" class="btn-primary focusable">▶ Смотреть</button>
+        <button type="button" id="detail-fav" class="btn-secondary focusable">★ В избранное</button>
+        <button type="button" id="detail-close" class="btn-secondary focusable">Закрыть</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- PLAYER OVERLAY -->
+<div id="player-overlay" class="player-overlay" hidden>
+  <div class="player-bar" id="player-bar">
+    <button type="button" id="player-back" class="chip focusable">← Назад</button>
+    <div class="player-title" id="player-title"></div>
+    <button type="button" id="player-switch-mirror" class="chip focusable">Сменить зеркало</button>
+    <button type="button" id="player-ext" class="chip focusable">Открыть в браузере ↗</button>
+  </div>
+  <iframe id="player-frame" class="player-frame" allowfullscreen allow="autoplay; fullscreen; encrypted-media"></iframe>
+</div>
+
+<script src="pako_inflate.min.js"></script>
+<script src="tv-app.js"></script>
+</body>
+</html>

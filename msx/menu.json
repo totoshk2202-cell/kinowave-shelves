@@ -1,0 +1,17 @@
+{
+  "headline": "KinoWave TV",
+  "background": "https://totoshk2202-cell.github.io/kinowave-shelves/tv/bg.svg",
+  "flag": "kinowave_tv",
+  "menu": [
+    {
+      "icon": "movie",
+      "label": "Открыть KinoWave TV",
+      "action": "link:https://totoshk2202-cell.github.io/kinowave-shelves/tv/"
+    },
+    {
+      "icon": "settings",
+      "label": "Настройки MSX",
+      "data": "settings"
+    }
+  ]
+}
