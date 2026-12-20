@@ -829,6 +829,12 @@
 
   var playerMode = 'none'; // 'video' | 'iframe' | 'status' | 'none'
   var hlsInst = null;
+  var vpEngine = 'hls'; // 'hls' | 'native'
+  var vpCurrentUrl = '';
+  var vpCurrentTitle = '';
+  var vpCurrentSub = '';
+  var vpStallTimer = null;
+  var vpHlsFailCount = 0;
   var vpOsdVisible = false;
   var vpOsdTimer = null;
   var vpSeekToastTimer = null;
@@ -971,12 +977,20 @@
     clearInterval(vpClockTimer); vpClockTimer = null;
     clearTimeout(vpOsdTimer); vpOsdTimer = null;
     clearTimeout(vpSeekToastTimer); vpSeekToastTimer = null;
+    clearTimeout(vpStallTimer); vpStallTimer = null;
     if (hlsInst) {
       try { hlsInst.destroy(); } catch (e) {}
       hlsInst = null;
     }
     var v = $('player-video');
     if (v) {
+      v.onloadedmetadata = null;
+      v.onplaying = null;
+      v.onerror = null;
+      v.ontimeupdate = null;
+      v.onplay = null;
+      v.onpause = null;
+      v.onended = null;
       try { v.pause(); } catch (e) {}
       v.removeAttribute('src');
       try { v.load(); } catch (e) {}
@@ -1054,24 +1068,71 @@
     }
   }
 
-  function startHlsStream(hlsUrl, titleText, subText, audioNames, resumeSec) {
+  function sendDiag(evt, extra) {
+    if (!IS_LOCAL_APP) return;
+    try {
+      var v = $('player-video');
+      var payload = {
+        evt: evt,
+        engine: vpEngine,
+        mode: playerMode,
+        kp: activePlayerRow ? String(activePlayerRow.id) : '',
+        ready: v ? v.readyState : -1,
+        time: v && isFinite(v.currentTime) ? Number(v.currentTime.toFixed(1)) : 0,
+        dur: v && isFinite(v.duration) ? Number(v.duration.toFixed(1)) : 0,
+        vw: v ? (v.videoWidth || 0) : 0,
+        vh: v ? (v.videoHeight || 0) : 0,
+        paused: v ? !!v.paused : true,
+        extra: extra || ''
+      };
+      fetch(LOCAL_HELPER + '/api/mr/kw/diag', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      }).catch(function () {});
+    } catch (e) {}
+  }
+
+  function startHlsStream(hlsUrl, titleText, subText, audioNames, resumeSec, forceEngine) {
     destroyHls();
     playerMode = 'video';
+    vpCurrentUrl = hlsUrl;
+    vpCurrentTitle = titleText || '';
+    vpCurrentSub = subText || 'COLLAPS · Прямой поток';
     vpAudioNames = Array.isArray(audioNames) ? audioNames : [];
+    vpHlsFailCount = 0;
+
+    var v = $('player-video');
+    var canNative = !!(v && v.canPlayType && v.canPlayType('application/vnd.apple.mpegurl'));
+    var canHls = !!(window.Hls && window.Hls.isSupported());
+    if (forceEngine === 'native' && canNative) vpEngine = 'native';
+    else if (forceEngine === 'hls' && canHls) vpEngine = 'hls';
+    else vpEngine = canHls ? 'hls' : (canNative ? 'native' : 'none');
+
+    if (vpEngine === 'none') {
+      startIframeFallback();
+      return;
+    }
+
     $('player-bar').hidden = true;
     $('player-frame').hidden = true;
     $('player-frame').src = 'about:blank';
     hidePlayerStatus();
 
-    var v = $('player-video');
     v.hidden = false;
-    $('vp-title').textContent = titleText || '';
-    $('vp-sub').textContent = subText || 'COLLAPS · Прямой поток';
+    $('vp-title').textContent = vpCurrentTitle;
+    $('vp-sub').textContent = vpCurrentSub + (vpEngine === 'native' ? ' · ТВ-плеер' : ' · HLS.js');
+    var engBtn = $('vp-engine');
+    if (engBtn) {
+      engBtn.textContent = vpEngine === 'native' ? '⚙ Плеер: ТВ' : '⚙ Плеер: HLS';
+      engBtn.hidden = !(canNative && canHls);
+    }
     updateVpClock();
     vpClockTimer = setInterval(updateVpClock, 15000);
     vpPosTimer = setInterval(saveVideoPos, 5000);
 
     var seekDone = false;
+    var startedPlaying = false;
     function applyResume() {
       if (seekDone) return;
       seekDone = true;
@@ -1079,53 +1140,93 @@
         v.currentTime = resumeSec;
         showVpSeekToast('Продолжаем с ' + fmtTime(resumeSec));
       }
-      v.play().catch(function () {});
+      var p = v.play();
+      if (p && typeof p.catch === 'function') p.catch(function (er) { sendDiag('play_err', String(er && er.message || er)); });
       updateVpTrackButtons();
       showVpOsd(true);
     }
 
-    if (window.Hls && window.Hls.isSupported()) {
+    function switchToNativeFallback(reason) {
+      sendDiag('fallback_native', reason);
+      if (vpEngine === 'hls' && canNative) {
+        showVpSeekToast('Переключение на ТВ-плеер…');
+        startHlsStream(vpCurrentUrl, vpCurrentTitle, vpCurrentSub, vpAudioNames, resumeSec || 0, 'native');
+        return;
+      }
+      destroyHls();
+      playerMode = 'status';
+      showPlayerStatus('Ошибка воспроизведения потока', 'Не удалось запустить видео (' + reason + '). Попробуйте нажать «← Назад» и выбрать другой фильм.');
+      setFocus($('player-status-back'));
+    }
+
+    if (vpEngine === 'hls') {
       hlsInst = new window.Hls({
         enableWorker: false,
-        maxBufferLength: 30,
-        maxMaxBufferLength: 60,
+        maxBufferLength: 24,
+        maxMaxBufferLength: 48,
+        manifestLoadingTimeOut: 12000,
+        fragLoadingTimeOut: 15000,
         startLevel: -1
       });
       hlsInst.loadSource(hlsUrl);
       hlsInst.attachMedia(v);
       hlsInst.on(window.Hls.Events.MANIFEST_PARSED, function () {
         updateVpTrackButtons();
-        v.play().catch(function () {});
+        var p = v.play();
+        if (p && typeof p.catch === 'function') p.catch(function () {});
+        sendDiag('manifest_parsed', 'levels=' + (hlsInst && hlsInst.levels ? hlsInst.levels.length : 0) + ',audio=' + (hlsInst && hlsInst.audioTracks ? hlsInst.audioTracks.length : 0));
       });
       hlsInst.on(window.Hls.Events.AUDIO_TRACKS_UPDATED, updateVpTrackButtons);
       hlsInst.on(window.Hls.Events.AUDIO_TRACK_SWITCHED, updateVpTrackButtons);
       hlsInst.on(window.Hls.Events.LEVEL_SWITCHED, updateVpTrackButtons);
       hlsInst.on(window.Hls.Events.ERROR, function (ev, data) {
         if (!data || !data.fatal) return;
-        if (data.type === window.Hls.ErrorTypes.NETWORK_ERROR) {
+        vpHlsFailCount++;
+        sendDiag('hls_fatal', (data.type || '') + ':' + (data.details || '') + '#' + vpHlsFailCount);
+        if (vpHlsFailCount <= 1 && data.type === window.Hls.ErrorTypes.NETWORK_ERROR) {
           hlsInst.startLoad();
-        } else if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR) {
+        } else if (vpHlsFailCount <= 1 && data.type === window.Hls.ErrorTypes.MEDIA_ERROR) {
           hlsInst.recoverMediaError();
         } else {
-          // Fatal error: show status or fallback
-          destroyHls();
-          if (activePlayerSources.length) {
-            startIframeFallback();
-          } else {
-            playerMode = 'status';
-            showPlayerStatus('Ошибка воспроизведения потока', 'Попробуйте открыть снова или выбрать другой фильм.');
-            setFocus($('player-status-back'));
-          }
+          switchToNativeFallback(String(data.details || data.type || 'hls_error'));
         }
       });
-    } else if (v.canPlayType('application/vnd.apple.mpegurl')) {
-      v.src = hlsUrl;
+      // Watchdog: if HLS.js fails to start playback within 10s, switch to native webOS player
+      vpStallTimer = setTimeout(function () {
+        if (playerMode === 'video' && vpEngine === 'hls' && !startedPlaying && v.readyState < 2) {
+          switchToNativeFallback('hls_timeout');
+        }
+      }, 10000);
     } else {
-      startIframeFallback();
-      return;
+      v.src = hlsUrl;
+      v.load();
+      var pN = v.play();
+      if (pN && typeof pN.catch === 'function') pN.catch(function () {});
+      sendDiag('native_start', 'src_set');
     }
 
     v.onloadedmetadata = applyResume;
+    v.onplaying = function () {
+      startedPlaying = true;
+      clearTimeout(vpStallTimer); vpStallTimer = null;
+      updateVpTrackButtons();
+      updateVpUi();
+      sendDiag('playing', 'ok');
+    };
+    v.onerror = function () {
+      var code = v.error ? v.error.code : 0;
+      sendDiag('video_error', 'code=' + code);
+      if (vpEngine === 'hls' && canNative) {
+        switchToNativeFallback('video_err_' + code);
+      } else if (vpEngine === 'native' && canHls && forceEngine !== 'native') {
+        startHlsStream(vpCurrentUrl, vpCurrentTitle, vpCurrentSub, vpAudioNames, resumeSec || 0, 'hls');
+      } else {
+        destroyHls();
+        playerMode = 'status';
+        showPlayerStatus('Ошибка видеоплеера (код ' + code + ')', 'Телевизор не смог декодировать этот поток.');
+        setFocus($('player-status-back'));
+      }
+    };
     v.ontimeupdate = updateVpUi;
     v.onplay = updateVpUi;
     v.onpause = updateVpUi;
@@ -1659,6 +1760,14 @@
     }
     openVpMenu('Выбор серии', items);
   });
+  $('vp-engine').addEventListener('click', function () {
+    if (!vpCurrentUrl) return;
+    var v = $('player-video');
+    var curT = (v && isFinite(v.currentTime)) ? Math.floor(v.currentTime) : 0;
+    var nextEng = vpEngine === 'hls' ? 'native' : 'hls';
+    showVpSeekToast(nextEng === 'native' ? 'Режим: ТВ-плеер' : 'Режим: HLS.js');
+    startHlsStream(vpCurrentUrl, vpCurrentTitle, vpCurrentSub, vpAudioNames, curT, nextEng);
+  });
   $('player-bar').addEventListener('mouseover', function () {
     try { window.focus(); } catch (e) {}
   });
@@ -1789,4 +1898,17 @@
   loadRemoteData();
   loadFastCatalog();
   setFocus(document.querySelector('.nav-btn[data-section="home"]'));
+
+  // Optional webOS launchParams autoplay (e.g., for diagnostics)
+  try {
+    var lpRaw = (window.webOSSystem && window.webOSSystem.launchParams) || (window.PalmSystem && window.PalmSystem.launchParams) || '';
+    if (lpRaw) {
+      var lp = typeof lpRaw === 'string' ? JSON.parse(lpRaw) : lpRaw;
+      if (lp && lp.testKp) {
+        setTimeout(function () {
+          openPlayer({ id: String(lp.testKp), title: lp.testTitle || ('Фильм #' + lp.testKp), kind: lp.testKind || 'film' });
+        }, 600);
+      }
+    }
+  } catch (e) {}
 })();
