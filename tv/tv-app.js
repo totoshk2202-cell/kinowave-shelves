@@ -1039,18 +1039,27 @@
   }
 
   function updateVpTrackButtons() {
+    var v = $('player-video');
     var aBtn = $('vp-audio');
     var qBtn = $('vp-qual');
     var eBtn = $('vp-ep');
-    if (hlsInst && hlsInst.audioTracks && hlsInst.audioTracks.length > 1) {
+    if (vpEngine === 'hls' && hlsInst && hlsInst.audioTracks && hlsInst.audioTracks.length > 1) {
       var curA = hlsInst.audioTrack >= 0 ? hlsInst.audioTrack : 0;
       var aLabel = vpAudioNames[curA] || (hlsInst.audioTracks[curA] && hlsInst.audioTracks[curA].name) || ('Дорожка ' + (curA + 1));
       aBtn.textContent = '🔊 ' + aLabel.slice(0, 22);
       aBtn.hidden = false;
+    } else if (vpEngine === 'native' && v && v.audioTracks && v.audioTracks.length > 1) {
+      var curNA = 0;
+      for (var ai = 0; ai < v.audioTracks.length; ai++) {
+        if (v.audioTracks[ai].enabled) { curNA = ai; break; }
+      }
+      var naLabel = vpAudioNames[curNA] || (v.audioTracks[curNA] && (v.audioTracks[curNA].label || v.audioTracks[curNA].language)) || ('Дорожка ' + (curNA + 1));
+      aBtn.textContent = '🔊 ' + naLabel.slice(0, 22);
+      aBtn.hidden = false;
     } else {
       aBtn.hidden = true;
     }
-    if (hlsInst && hlsInst.levels && hlsInst.levels.length > 1) {
+    if (vpEngine === 'hls' && hlsInst && hlsInst.levels && hlsInst.levels.length > 1) {
       var curL = hlsInst.currentLevel;
       var qLabel = curL < 0 ? 'Авто' : ((hlsInst.levels[curL] && hlsInst.levels[curL].height) ? (hlsInst.levels[curL].height + 'p') : ('Q' + (curL + 1)));
       qBtn.textContent = 'HD ' + qLabel;
@@ -1082,6 +1091,7 @@
         dur: v && isFinite(v.duration) ? Number(v.duration.toFixed(1)) : 0,
         vw: v ? (v.videoWidth || 0) : 0,
         vh: v ? (v.videoHeight || 0) : 0,
+        at: (v && v.audioTracks) ? v.audioTracks.length : -1,
         paused: v ? !!v.paused : true,
         extra: extra || ''
       };
@@ -1105,9 +1115,10 @@
     var v = $('player-video');
     var canNative = !!(v && v.canPlayType && v.canPlayType('application/vnd.apple.mpegurl'));
     var canHls = !!(window.Hls && window.Hls.isSupported());
+    // On LG webOS / Smart TV, hardware native HLS player is far more reliable than MSE hls.js
     if (forceEngine === 'native' && canNative) vpEngine = 'native';
     else if (forceEngine === 'hls' && canHls) vpEngine = 'hls';
-    else vpEngine = canHls ? 'hls' : (canNative ? 'native' : 'none');
+    else vpEngine = canNative ? 'native' : (canHls ? 'hls' : 'none');
 
     if (vpEngine === 'none') {
       startIframeFallback();
@@ -1203,6 +1214,13 @@
       var pN = v.play();
       if (pN && typeof pN.catch === 'function') pN.catch(function () {});
       sendDiag('native_start', 'src_set');
+      vpStallTimer = setTimeout(function () {
+        if (playerMode === 'video' && vpEngine === 'native' && !startedPlaying && v.readyState < 2 && canHls && forceEngine !== 'native') {
+          sendDiag('native_timeout', 'switch_hls');
+          showVpSeekToast('Переключение на HLS.js…');
+          startHlsStream(vpCurrentUrl, vpCurrentTitle, vpCurrentSub, vpAudioNames, resumeSec || 0, 'hls');
+        }
+      }, 10000);
     }
 
     v.onloadedmetadata = applyResume;
@@ -1700,23 +1718,44 @@
     else showVpOsd(true);
   });
   $('vp-audio').addEventListener('click', function () {
-    if (!hlsInst || !hlsInst.audioTracks || !hlsInst.audioTracks.length) return;
+    var v = $('player-video');
     var items = [];
-    for (var i = 0; i < hlsInst.audioTracks.length; i++) {
-      (function (idx) {
-        var tr = hlsInst.audioTracks[idx];
-        var lbl = vpAudioNames[idx] || (tr && tr.name) || ('Дорожка ' + (idx + 1));
-        items.push({
-          label: lbl,
-          active: hlsInst.audioTrack === idx,
-          onPick: function () {
-            hlsInst.audioTrack = idx;
-            updateVpTrackButtons();
-            showVpSeekToast('🔊 ' + lbl);
-          }
-        });
-      })(i);
+    if (vpEngine === 'hls' && hlsInst && hlsInst.audioTracks && hlsInst.audioTracks.length) {
+      for (var i = 0; i < hlsInst.audioTracks.length; i++) {
+        (function (idx) {
+          var tr = hlsInst.audioTracks[idx];
+          var lbl = vpAudioNames[idx] || (tr && tr.name) || ('Дорожка ' + (idx + 1));
+          items.push({
+            label: lbl,
+            active: hlsInst.audioTrack === idx,
+            onPick: function () {
+              hlsInst.audioTrack = idx;
+              updateVpTrackButtons();
+              showVpSeekToast('🔊 ' + lbl);
+            }
+          });
+        })(i);
+      }
+    } else if (vpEngine === 'native' && v && v.audioTracks && v.audioTracks.length) {
+      for (var j = 0; j < v.audioTracks.length; j++) {
+        (function (idx) {
+          var tr = v.audioTracks[idx];
+          var lbl = vpAudioNames[idx] || (tr && (tr.label || tr.language)) || ('Дорожка ' + (idx + 1));
+          items.push({
+            label: lbl,
+            active: !!tr.enabled,
+            onPick: function () {
+              for (var k = 0; k < v.audioTracks.length; k++) {
+                v.audioTracks[k].enabled = (k === idx);
+              }
+              updateVpTrackButtons();
+              showVpSeekToast('🔊 ' + lbl);
+            }
+          });
+        })(j);
+      }
     }
+    if (!items.length) return;
     openVpMenu('Выбор озвучки', items);
   });
   $('vp-qual').addEventListener('click', function () {
