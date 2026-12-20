@@ -813,29 +813,130 @@
     }
   }
 
-  // Player overlay
+  // Player overlay (direct balancer loader compatible with LG webOS 6 / Chrome 79)
+  var BALANCER_APIS = [
+    'https://fixtyflux.cfd/kinobox/index.php',
+    'https://gimobrimo.lol/kinobox/index.php'
+  ];
+  var BALANCER_PRIORITY = { COLLAPS: 1, ALLOHA: 2, TURBO: 3, KODIK: 4, HDVB: 5, VIBIX: 6 };
+  var activePlayerSources = [];
+  var activeSourceIdx = 0;
+  var playerReqSeq = 0;
+
   function watchUrlFor(row, mirrorIdx) {
     var base = mirrors[mirrorIdx % mirrors.length];
     var pathKind = row.kind === 'series' ? 'series' : 'film';
     return base + '/' + pathKind + '/' + row.id + '/';
   }
 
-  function openPlayer(row) {
-    activePlayerRow = row;
-    pushHistory(row);
-    var url = watchUrlFor(row, activeMirrorIdx);
-    $('player-title').textContent = (row.title || '') + ' · ' + mirrors[activeMirrorIdx].replace('https://', '');
-    $('player-frame').src = url;
-    $('player-overlay').hidden = false;
+  function showPlayerStatus(title, sub) {
+    $('player-status-title').textContent = title || '';
+    $('player-status-sub').textContent = sub || '';
+    $('player-status').hidden = false;
+  }
+
+  function hidePlayerStatus() {
+    $('player-status').hidden = true;
+  }
+
+  function fetchBalancerSources(kpId, apiIdx) {
+    if (apiIdx >= BALANCER_APIS.length) return Promise.resolve([]);
+    var url = BALANCER_APIS[apiIdx] + '?kinopoisk=' + encodeURIComponent(String(kpId));
+    return fetch(url, { headers: { 'Accept': 'application/json' } })
+      .then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      })
+      .then(function (json) {
+        var raw = (json && Array.isArray(json.data)) ? json.data : [];
+        var list = [];
+        for (var i = 0; i < raw.length; i++) {
+          var it = raw[i];
+          if (!it || !it.iframeUrl || typeof it.iframeUrl !== 'string') continue;
+          var u = it.iframeUrl.trim();
+          if (u.indexOf('//') === 0) u = 'https:' + u;
+          if (u.indexOf('http://') !== 0 && u.indexOf('https://') !== 0) continue;
+          list.push({
+            type: String(it.type || 'PLAYER').toUpperCase(),
+            quality: it.quality ? String(it.quality) : '',
+            translation: (it.translation && it.translation !== 'Не указано') ? String(it.translation) : '',
+            url: u
+          });
+        }
+        list.sort(function (a, b) {
+          var pa = BALANCER_PRIORITY[a.type] || 50;
+          var pb = BALANCER_PRIORITY[b.type] || 50;
+          return pa - pb;
+        });
+        if (list.length) return list;
+        return fetchBalancerSources(kpId, apiIdx + 1);
+      })
+      .catch(function () {
+        return fetchBalancerSources(kpId, apiIdx + 1);
+      });
+  }
+
+  function applyActivePlayerSource() {
+    if (!activePlayerRow) return;
+    var sw = $('player-switch-mirror');
+    if (!activePlayerSources.length) {
+      $('player-frame').src = 'about:blank';
+      $('player-title').textContent = (activePlayerRow.title || '') + ' · нет источников';
+      sw.textContent = 'Повторить поиск';
+      showPlayerStatus(
+        'Видеопоток пока не найден',
+        'Для «' + (activePlayerRow.title || '') + '» пока нет доступных плееров у балансеров (возможно, фильм ещё идёт в кино). Нажмите «← Назад» и выберите другой фильм.'
+      );
+      setFocus($('player-back'));
+      return;
+    }
+    var src = activePlayerSources[activeSourceIdx % activePlayerSources.length];
+    var parts = [activePlayerRow.title || '', src.type];
+    if (src.quality) parts.push(src.quality);
+    $('player-title').textContent = parts.join(' · ');
+    sw.textContent = activePlayerSources.length > 1
+      ? ('Источник: ' + src.type + ' (' + ((activeSourceIdx % activePlayerSources.length) + 1) + '/' + activePlayerSources.length + ')')
+      : ('Источник: ' + src.type);
+    hidePlayerStatus();
+    $('player-frame').src = src.url;
     setFocus($('player-back'));
   }
 
+  function openPlayer(row) {
+    activePlayerRow = row;
+    activePlayerSources = [];
+    activeSourceIdx = 0;
+    var seq = ++playerReqSeq;
+    pushHistory(row);
+    $('player-frame').src = 'about:blank';
+    $('player-title').textContent = (row.title || '') + ' · поиск плеера…';
+    $('player-switch-mirror').textContent = 'Сменить источник';
+    showPlayerStatus('Поиск видеопотоков…', 'Загружаем доступные плееры для «' + (row.title || '') + '»');
+    $('player-overlay').hidden = false;
+    setFocus($('player-back'));
+
+    fetchBalancerSources(row.id, 0).then(function (list) {
+      if (seq !== playerReqSeq || !activePlayerRow) return;
+      activePlayerSources = list;
+      activeSourceIdx = 0;
+      applyActivePlayerSource();
+    });
+  }
+
   function closePlayer() {
+    playerReqSeq++;
     $('player-overlay').hidden = true;
+    hidePlayerStatus();
     $('player-frame').src = 'about:blank';
     activePlayerRow = null;
+    activePlayerSources = [];
+    try { window.focus(); } catch (e) {}
     if (activeDetailRow && !$('detail-backdrop').hidden) {
       setFocus($('detail-watch'));
+    } else if (lastFocusedBeforeModal && document.body.contains(lastFocusedBeforeModal)) {
+      setFocus(lastFocusedBeforeModal);
+    } else {
+      setFocus(document.querySelector('.nav-btn[aria-current="page"]') || document.querySelector('.nav-btn'));
     }
   }
 
@@ -952,14 +1053,15 @@
     }
   }
 
-  document.addEventListener('keydown', function (e) {
+  window.addEventListener('keydown', function (e) {
     var code = e.keyCode || 0;
     var key = e.key || '';
     var inInput = document.activeElement === $('search-input');
 
-    // LG webOS Back = 461, Escape = 27, Backspace = 8
-    if (code === 461 || key === 'Escape' || (key === 'Backspace' && !inInput)) {
+    // LG webOS Back = 461, Tizen Return = 10009, Escape = 27, Backspace = 8
+    if (code === 461 || code === 10009 || key === 'Escape' || key === 'GoBack' || key === 'BrowserBack' || key === 'Back' || (key === 'Backspace' && !inInput)) {
       e.preventDefault();
+      e.stopPropagation();
       handleBack();
       return;
     }
@@ -980,7 +1082,7 @@
         currentFocus.click();
       }
     }
-  });
+  }, true);
 
   // Sync mouse hover / Magic Remote pointer with TV focus
   document.addEventListener('mouseover', function (e) {
@@ -1015,18 +1117,30 @@
   $('detail-close').addEventListener('click', closeDetail);
 
   $('player-back').addEventListener('click', closePlayer);
+  $('player-bar').addEventListener('mouseover', function () {
+    try { window.focus(); } catch (e) {}
+  });
+  $('player-frame').addEventListener('load', function () {
+    if (!$('player-overlay').hidden) {
+      try { window.focus(); } catch (e) {}
+      setFocus($('player-back'));
+    }
+  });
   $('player-switch-mirror').addEventListener('click', function () {
     if (!activePlayerRow) return;
-    activeMirrorIdx = (activeMirrorIdx + 1) % mirrors.length;
-    try { localStorage.setItem('kw_tv_mirror', mirrors[activeMirrorIdx]); } catch (e) {}
-    var url = watchUrlFor(activePlayerRow, activeMirrorIdx);
-    $('player-title').textContent = (activePlayerRow.title || '') + ' · ' + mirrors[activeMirrorIdx].replace('https://', '');
-    $('player-frame').src = url;
-    renderSettings();
+    if (!activePlayerSources.length) {
+      openPlayer(activePlayerRow);
+      return;
+    }
+    activeSourceIdx = (activeSourceIdx + 1) % activePlayerSources.length;
+    applyActivePlayerSource();
   });
   $('player-ext').addEventListener('click', function () {
     if (!activePlayerRow) return;
-    window.open(watchUrlFor(activePlayerRow, activeMirrorIdx), '_blank');
+    var targetUrl = activePlayerSources.length
+      ? activePlayerSources[activeSourceIdx % activePlayerSources.length].url
+      : watchUrlFor(activePlayerRow, activeMirrorIdx);
+    window.open(targetUrl, '_blank');
   });
 
   // Catalog filters

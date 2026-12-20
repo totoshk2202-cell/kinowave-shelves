@@ -314,6 +314,16 @@ button{
 .player-frame{
   flex:1;width:100%;border:0;background:#000;
 }
+.player-stage{
+  position:relative;flex:1;width:100%;display:flex;background:#000;
+}
+.player-status{
+  position:absolute;top:0;right:0;bottom:0;left:0;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  padding:40px;text-align:center;background:#09090c;z-index:5;
+}
+.player-status-title{font-size:28px;font-weight:800;margin-bottom:12px;max-width:900px}
+.player-status-sub{font-size:18px;color:var(--muted);max-width:780px;line-height:1.5}
 
 .empty-box{
   padding:32px;border-radius:16px;background:var(--surface);
@@ -480,10 +490,16 @@ button{
   <div class="player-bar" id="player-bar">
     <button type="button" id="player-back" class="chip focusable">← Назад</button>
     <div class="player-title" id="player-title"></div>
-    <button type="button" id="player-switch-mirror" class="chip focusable">Сменить зеркало</button>
+    <button type="button" id="player-switch-mirror" class="chip focusable">Сменить источник</button>
     <button type="button" id="player-ext" class="chip focusable">Открыть в браузере ↗</button>
   </div>
-  <iframe id="player-frame" class="player-frame" allowfullscreen allow="autoplay; fullscreen; encrypted-media"></iframe>
+  <div class="player-stage">
+    <div id="player-status" class="player-status" hidden>
+      <div id="player-status-title" class="player-status-title">Поиск видеопотоков…</div>
+      <div id="player-status-sub" class="player-status-sub"></div>
+    </div>
+    <iframe id="player-frame" class="player-frame" allowfullscreen allow="autoplay; fullscreen; encrypted-media"></iframe>
+  </div>
 </div>
 
 <script src="pako_inflate.min.js"></script>
