@@ -1183,6 +1183,7 @@
       hlsInst.attachMedia(v);
       hlsInst.on(window.Hls.Events.MANIFEST_PARSED, function () {
         updateVpTrackButtons();
+        showVpSeekToast('Буферизация видео…');
         var p = v.play();
         if (p && typeof p.catch === 'function') p.catch(function () {});
         sendDiag('manifest_parsed', 'levels=' + (hlsInst && hlsInst.levels ? hlsInst.levels.length : 0) + ',audio=' + (hlsInst && hlsInst.audioTracks ? hlsInst.audioTracks.length : 0));
@@ -1208,12 +1209,12 @@
           switchToNativeFallback(String(data.details || data.type || 'hls_error'));
         }
       });
-      // Watchdog: if HLS.js fails to start playback within 10s, switch to native webOS player
+      // Watchdog: if HLS.js fails to start playback within 25s, switch to native webOS player
       vpStallTimer = setTimeout(function () {
         if (playerMode === 'video' && vpEngine === 'hls' && !startedPlaying && v.readyState < 2) {
           switchToNativeFallback('hls_timeout');
         }
-      }, 10000);
+      }, 25000);
     } else {
       v.src = hlsUrl;
       v.load();
@@ -1233,6 +1234,7 @@
     v.onplaying = function () {
       startedPlaying = true;
       clearTimeout(vpStallTimer); vpStallTimer = null;
+      $('vp-seek-toast').hidden = true;
       updateVpTrackButtons();
       updateVpUi();
       sendDiag('playing', 'ok');
