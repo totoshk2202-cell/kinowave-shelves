@@ -1115,10 +1115,10 @@
     var v = $('player-video');
     var canNative = !!(v && v.canPlayType && v.canPlayType('application/vnd.apple.mpegurl'));
     var canHls = !!(window.Hls && window.Hls.isSupported());
-    // On LG webOS / Smart TV, hardware native HLS player is far more reliable than MSE hls.js
+    // hls.js XHR sends the exact WebAppManager User-Agent that matches COLLAPS hu= signature
     if (forceEngine === 'native' && canNative) vpEngine = 'native';
     else if (forceEngine === 'hls' && canHls) vpEngine = 'hls';
-    else vpEngine = canNative ? 'native' : (canHls ? 'hls' : 'none');
+    else vpEngine = canHls ? 'hls' : (canNative ? 'native' : 'none');
 
     if (vpEngine === 'none') {
       startIframeFallback();
@@ -1191,7 +1191,13 @@
       hlsInst.on(window.Hls.Events.AUDIO_TRACK_SWITCHED, updateVpTrackButtons);
       hlsInst.on(window.Hls.Events.LEVEL_SWITCHED, updateVpTrackButtons);
       hlsInst.on(window.Hls.Events.ERROR, function (ev, data) {
-        if (!data || !data.fatal) return;
+        if (!data) return;
+        if (!data.fatal) {
+          if (data.details === 'fragLoadError' || data.details === 'levelLoadError' || data.details === 'audioTrackLoadError') {
+            sendDiag('hls_warn', data.details + ':' + (data.response ? data.response.code : ''));
+          }
+          return;
+        }
         vpHlsFailCount++;
         sendDiag('hls_fatal', (data.type || '') + ':' + (data.details || '') + '#' + vpHlsFailCount);
         if (vpHlsFailCount <= 1 && data.type === window.Hls.ErrorTypes.NETWORK_ERROR) {
