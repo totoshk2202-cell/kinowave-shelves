@@ -943,6 +943,12 @@
     } else if (activeSection !== 'home') {
       switchSection('home');
       setFocus(document.querySelector('.nav-btn[data-section="home"]'));
+    } else {
+      if (window.webOSSystem && typeof window.webOSSystem.platformBack === 'function') {
+        window.webOSSystem.platformBack();
+      } else if (window.PalmSystem && typeof window.PalmSystem.platformBack === 'function') {
+        window.PalmSystem.platformBack();
+      }
     }
   }
 
