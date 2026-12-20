@@ -298,12 +298,12 @@ button{
 /* Fullscreen Player Overlay */
 .player-overlay{
   position:fixed;top:0;right:0;bottom:0;left:0;background:#000;z-index:100;
-  display:flex;flex-direction:column;
+  display:flex;flex-direction:column;overflow:hidden;
 }
 .player-bar{
   height:66px;padding:0 24px;
   background:rgba(12,12,16,.92);border-bottom:1px solid var(--line);
-  display:flex;align-items:center;flex:0 0 66px;
+  display:flex;align-items:center;flex:0 0 66px;z-index:8;
 }
 .player-bar > *{margin-right:14px}
 .player-bar > *:last-child{margin-right:0}
@@ -311,19 +311,80 @@ button{
   font-size:19px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
   margin-right:auto;
 }
-.player-frame{
-  flex:1;width:100%;border:0;background:#000;
-}
 .player-stage{
-  position:relative;flex:1;width:100%;display:flex;background:#000;
+  position:relative;flex:1;width:100%;display:flex;background:#000;overflow:hidden;
+}
+.player-frame{
+  flex:1;width:100%;height:100%;border:0;background:#000;
+}
+.player-video{
+  position:absolute;top:0;right:0;bottom:0;left:0;width:100%;height:100%;background:#000;object-fit:contain;
 }
 .player-status{
   position:absolute;top:0;right:0;bottom:0;left:0;
   display:flex;flex-direction:column;align-items:center;justify-content:center;
-  padding:40px;text-align:center;background:#09090c;z-index:5;
+  padding:40px;text-align:center;background:#09090c;z-index:12;
 }
 .player-status-title{font-size:28px;font-weight:800;margin-bottom:12px;max-width:900px}
-.player-status-sub{font-size:18px;color:var(--muted);max-width:780px;line-height:1.5}
+.player-status-sub{font-size:18px;color:var(--muted);max-width:780px;line-height:1.5;margin-bottom:24px}
+
+/* Native Video OSD (full remote control) */
+.vp-osd{
+  position:absolute;top:0;right:0;bottom:0;left:0;z-index:10;
+  display:flex;flex-direction:column;justify-content:space-between;
+  background:linear-gradient(180deg,rgba(0,0,0,.78) 0%,rgba(0,0,0,0) 24%,rgba(0,0,0,0) 62%,rgba(0,0,0,.92) 100%);
+  padding:32px 48px 36px;transition:opacity .2s ease;
+}
+.vp-osd.osd-hidden{opacity:0;pointer-events:none}
+.vp-top{display:flex;align-items:center;justify-content:space-between}
+.vp-title-wrap{min-width:0;flex:1;margin-right:24px}
+.vp-title{font-size:30px;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vp-sub{font-size:17px;color:#c8c8d4;margin-top:4px}
+.vp-clock{font-size:24px;font-weight:700;color:#e5e5ef}
+.vp-seek-toast{
+  position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
+  padding:18px 34px;border-radius:20px;background:rgba(12,12,18,.86);
+  border:2px solid rgba(255,85,0,.75);font-size:34px;font-weight:900;color:#fff;
+  z-index:11;pointer-events:none;
+}
+.vp-bottom{display:flex;flex-direction:column}
+.vp-time-row{display:flex;justify-content:space-between;align-items:center;font-size:18px;font-weight:700;color:#e5e5ef;margin-bottom:10px}
+.vp-progress-wrap{
+  position:relative;height:12px;border-radius:6px;background:rgba(255,255,255,.22);
+  margin-bottom:22px;cursor:pointer;overflow:hidden;
+}
+.vp-buffered{position:absolute;top:0;bottom:0;left:0;background:rgba(255,255,255,.32);width:0}
+.vp-progress{position:absolute;top:0;bottom:0;left:0;background:linear-gradient(90deg,#ff5500,#ff9422);width:0;border-radius:6px}
+.vp-controls{display:flex;align-items:center;flex-wrap:wrap}
+.vp-controls > *{margin-right:14px;margin-bottom:6px}
+.vp-btn{
+  padding:12px 22px;border-radius:14px;background:rgba(255,255,255,.14);
+  border:1.5px solid rgba(255,255,255,.2);color:#fff;font-size:18px;font-weight:700;
+}
+.vp-btn.vp-primary{background:linear-gradient(135deg,#ff5500,#ff7828);border-color:transparent}
+.vp-btn.tv-focus{background:#fff!important;color:#0b0e18!important;border-color:#fff!important;transform:scale(1.06)}
+.vp-hint{margin-left:auto;font-size:15px;color:rgba(255,255,255,.68)}
+
+/* Picker drawer inside player (audio / quality / episodes) */
+.vp-menu-bg{
+  position:absolute;top:0;right:0;bottom:0;left:0;z-index:15;
+  background:rgba(5,7,14,.72);display:flex;align-items:center;justify-content:flex-end;padding:36px;
+}
+.vp-menu-box{
+  width:560px;max-height:90%;background:#14141d;border:1.5px solid rgba(255,255,255,.16);
+  border-radius:22px;padding:24px;display:flex;flex-direction:column;
+  box-shadow:0 24px 64px rgba(0,0,0,.8);
+}
+.vp-menu-title{font-size:24px;font-weight:900;margin-bottom:14px;flex-shrink:0}
+.vp-menu-list{overflow-y:auto;flex:1;padding:4px}
+.vp-menu-item{
+  display:flex;align-items:center;justify-content:space-between;width:100%;
+  padding:14px 18px;margin-bottom:8px;border-radius:12px;
+  background:rgba(255,255,255,.07);border:1.5px solid transparent;
+  color:#fff;font-size:18px;font-weight:700;text-align:left;
+}
+.vp-menu-item.active{background:rgba(255,85,0,.22);border-color:rgba(255,85,0,.7)}
+.vp-menu-item.tv-focus{background:#ff5500!important;color:#fff!important;border-color:#fff!important}
 
 .empty-box{
   padding:32px;border-radius:16px;background:var(--surface);
@@ -355,6 +416,9 @@ button{
     </button>
     <button type="button" class="nav-btn focusable" data-section="settings">
       <span class="ico">⚙</span><span>Настройки</span>
+    </button>
+    <button type="button" id="nav-exit-btn" class="nav-btn focusable">
+      <span class="ico">⏻</span><span>Выход</span>
     </button>
     <div class="sidebar-foot">
       <div id="catalog-count-foot">Загрузка базы…</div>
@@ -487,22 +551,65 @@ button{
 
 <!-- PLAYER OVERLAY -->
 <div id="player-overlay" class="player-overlay" hidden>
-  <div class="player-bar" id="player-bar">
+  <div class="player-bar" id="player-bar" hidden>
     <button type="button" id="player-back" class="chip focusable">← Назад</button>
     <div class="player-title" id="player-title"></div>
     <button type="button" id="player-switch-mirror" class="chip focusable">Сменить источник</button>
     <button type="button" id="player-ext" class="chip focusable">Открыть в браузере ↗</button>
   </div>
   <div class="player-stage">
-    <div id="player-status" class="player-status" hidden>
-      <div id="player-status-title" class="player-status-title">Поиск видеопотоков…</div>
-      <div id="player-status-sub" class="player-status-sub"></div>
+    <video id="player-video" class="player-video" playsinline hidden></video>
+    <iframe id="player-frame" class="player-frame" allowfullscreen allow="autoplay; fullscreen; encrypted-media" hidden></iframe>
+
+    <div id="vp-seek-toast" class="vp-seek-toast" hidden></div>
+
+    <div id="vp-osd" class="vp-osd" hidden>
+      <div class="vp-top">
+        <div class="vp-title-wrap">
+          <div id="vp-title" class="vp-title"></div>
+          <div id="vp-sub" class="vp-sub"></div>
+        </div>
+        <div id="vp-clock" class="vp-clock"></div>
+      </div>
+      <div class="vp-bottom">
+        <div class="vp-time-row">
+          <span id="vp-cur">0:00</span>
+          <span id="vp-dur">0:00</span>
+        </div>
+        <div id="vp-progress-wrap" class="vp-progress-wrap">
+          <div id="vp-buffered" class="vp-buffered"></div>
+          <div id="vp-progress" class="vp-progress"></div>
+        </div>
+        <div class="vp-controls" id="vp-controls">
+          <button type="button" id="vp-back" class="vp-btn focusable">← Назад</button>
+          <button type="button" id="vp-rw" class="vp-btn focusable">⏪ −30с</button>
+          <button type="button" id="vp-play" class="vp-btn vp-primary focusable">❚❚ Пауза</button>
+          <button type="button" id="vp-ff" class="vp-btn focusable">+30с ⏩</button>
+          <button type="button" id="vp-audio" class="vp-btn focusable" hidden>🔊 Озвучка</button>
+          <button type="button" id="vp-qual" class="vp-btn focusable" hidden>HD Качество</button>
+          <button type="button" id="vp-ep" class="vp-btn focusable" hidden>📺 Серии</button>
+          <span class="vp-hint">OK — пауза · ←→ — перемотка · ↑↓ — меню · Назад — выход</span>
+        </div>
+      </div>
     </div>
-    <iframe id="player-frame" class="player-frame" allowfullscreen allow="autoplay; fullscreen; encrypted-media"></iframe>
+
+    <div id="vp-menu-bg" class="vp-menu-bg" hidden>
+      <div class="vp-menu-box">
+        <div id="vp-menu-title" class="vp-menu-title">Выбор</div>
+        <div id="vp-menu-list" class="vp-menu-list"></div>
+      </div>
+    </div>
+
+    <div id="player-status" class="player-status" hidden>
+      <div id="player-status-title" class="player-status-title">Поиск видеопотока…</div>
+      <div id="player-status-sub" class="player-status-sub"></div>
+      <button type="button" id="player-status-back" class="btn-primary focusable">← Назад</button>
+    </div>
   </div>
 </div>
 
 <script src="pako_inflate.min.js"></script>
+<script src="hls.min.js"></script>
 <script src="tv-app.js"></script>
 </body>
 </html>

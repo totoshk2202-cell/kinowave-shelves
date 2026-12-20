@@ -2,6 +2,9 @@
 
 (function () {
   var POSTER_OWNER = 'totoshk2202-cell';
+  var IS_LOCAL_APP = (location.protocol === 'file:' || location.hostname === '127.0.0.1');
+  var REMOTE_BASE = 'https://totoshk2202-cell.github.io/kinowave-shelves/';
+  var LOCAL_HELPER = 'http://127.0.0.1:41289';
   var DEFAULT_MIRRORS = [
     'https://kinokino.win',
     'https://www.sspoisk.ru',
@@ -198,7 +201,8 @@
 
   // Binary 250k catalog loader (works on both modern and legacy LG webOS via pako fallback)
   function loadFastCatalog() {
-    return fetch('catalog-250k.bin')
+    var catUrl = (IS_LOCAL_APP ? (REMOTE_BASE + 'tv/') : '') + 'catalog-250k.bin';
+    return fetch(catUrl)
       .then(function (resp) {
         if (!resp.ok) throw new Error('HTTP ' + resp.status);
         return resp.arrayBuffer();
@@ -813,7 +817,7 @@
     }
   }
 
-  // Player overlay (direct balancer loader compatible with LG webOS 6 / Chrome 79)
+  // Player overlay: Native HLS <video> player (full LG remote control) + iframe fallback
   var BALANCER_APIS = [
     'https://fixtyflux.cfd/kinobox/index.php',
     'https://gimobrimo.lol/kinobox/index.php'
@@ -822,6 +826,337 @@
   var activePlayerSources = [];
   var activeSourceIdx = 0;
   var playerReqSeq = 0;
+
+  var playerMode = 'none'; // 'video' | 'iframe' | 'status' | 'none'
+  var hlsInst = null;
+  var vpOsdVisible = false;
+  var vpOsdTimer = null;
+  var vpSeekToastTimer = null;
+  var vpLastSeekAt = 0;
+  var vpSeekBurst = 0;
+  var vpSeasons = null;
+  var vpCurSeasonIdx = 0;
+  var vpCurEpIdx = 0;
+  var vpAudioNames = [];
+  var vpMenuOpen = false;
+  var vpPosTimer = null;
+  var vpClockTimer = null;
+
+  function fmtTime(sec) {
+    if (!isFinite(sec) || sec < 0) return '0:00';
+    sec = Math.floor(sec);
+    var h = Math.floor(sec / 3600);
+    var m = Math.floor((sec % 3600) / 60);
+    var s = sec % 60;
+    var ss = s < 10 ? ('0' + s) : String(s);
+    if (h > 0) return h + ':' + (m < 10 ? ('0' + m) : String(m)) + ':' + ss;
+    return m + ':' + ss;
+  }
+
+  function updateVpClock() {
+    var d = new Date();
+    var hh = d.getHours(), mm = d.getMinutes();
+    $('vp-clock').textContent = (hh < 10 ? '0' : '') + hh + ':' + (mm < 10 ? '0' : '') + mm;
+  }
+
+  function posStorageKey(row) {
+    return 'kw_tv_pos_' + String(row.id);
+  }
+
+  function saveVideoPos() {
+    if (!activePlayerRow || playerMode !== 'video') return;
+    var v = $('player-video');
+    if (!v || !isFinite(v.currentTime) || v.currentTime < 5) return;
+    try {
+      var obj = {
+        t: Math.floor(v.currentTime),
+        s: vpCurSeasonIdx,
+        e: vpCurEpIdx
+      };
+      localStorage.setItem(posStorageKey(activePlayerRow), JSON.stringify(obj));
+    } catch (e) {}
+  }
+
+  function loadVideoPos(row) {
+    try {
+      var raw = localStorage.getItem(posStorageKey(row));
+      return raw ? JSON.parse(raw) : null;
+    } catch (e) { return null; }
+  }
+
+  function showVpSeekToast(txt) {
+    var el = $('vp-seek-toast');
+    el.textContent = txt;
+    el.hidden = false;
+    clearTimeout(vpSeekToastTimer);
+    vpSeekToastTimer = setTimeout(function () { el.hidden = true; }, 1100);
+  }
+
+  function updateVpUi() {
+    var v = $('player-video');
+    if (!v) return;
+    var cur = isFinite(v.currentTime) ? v.currentTime : 0;
+    var dur = isFinite(v.duration) && v.duration > 0 ? v.duration : 0;
+    $('vp-cur').textContent = fmtTime(cur);
+    $('vp-dur').textContent = dur ? fmtTime(dur) : '--:--';
+    $('vp-progress').style.width = dur ? (Math.min(100, (cur / dur) * 100).toFixed(2) + '%') : '0%';
+    if (dur && v.buffered && v.buffered.length) {
+      var bend = v.buffered.end(v.buffered.length - 1);
+      $('vp-buffered').style.width = Math.min(100, (bend / dur) * 100).toFixed(2) + '%';
+    }
+    $('vp-play').textContent = v.paused ? '▶ Продолжить' : '❚❚ Пауза';
+  }
+
+  function showVpOsd(focusControls) {
+    if (playerMode !== 'video') return;
+    vpOsdVisible = true;
+    var osd = $('vp-osd');
+    osd.hidden = false;
+    osd.classList.remove('osd-hidden');
+    updateVpClock();
+    updateVpUi();
+    clearTimeout(vpOsdTimer);
+    var v = $('player-video');
+    if (v && !v.paused && !vpMenuOpen) {
+      vpOsdTimer = setTimeout(function () { hideVpOsd(); }, 4500);
+    }
+    if (focusControls) {
+      setFocus($('vp-play'));
+    }
+  }
+
+  function hideVpOsd() {
+    clearTimeout(vpOsdTimer);
+    if (vpMenuOpen) return;
+    vpOsdVisible = false;
+    $('vp-osd').classList.add('osd-hidden');
+  }
+
+  function toggleVpPlay() {
+    var v = $('player-video');
+    if (!v) return;
+    if (v.paused) {
+      v.play().catch(function () {});
+      showVpSeekToast('▶ Воспроизведение');
+    } else {
+      v.pause();
+      saveVideoPos();
+      showVpSeekToast('❚❚ Пауза');
+    }
+    showVpOsd(false);
+  }
+
+  function seekVpBy(delta) {
+    var v = $('player-video');
+    if (!v || !isFinite(v.duration) || v.duration <= 0) return;
+    var now = Date.now();
+    if (now - vpLastSeekAt < 650) vpSeekBurst++;
+    else vpSeekBurst = 0;
+    vpLastSeekAt = now;
+    var step = delta;
+    if (Math.abs(delta) === 10) {
+      if (vpSeekBurst >= 6) step = delta > 0 ? 60 : -60;
+      else if (vpSeekBurst >= 2) step = delta > 0 ? 30 : -30;
+    }
+    var next = Math.max(0, Math.min(v.duration - 1, (v.currentTime || 0) + step));
+    v.currentTime = next;
+    updateVpUi();
+    showVpSeekToast((step > 0 ? '+' : '−') + Math.abs(step) + 'с · ' + fmtTime(next));
+    showVpOsd(false);
+  }
+
+  function destroyHls() {
+    saveVideoPos();
+    clearInterval(vpPosTimer); vpPosTimer = null;
+    clearInterval(vpClockTimer); vpClockTimer = null;
+    clearTimeout(vpOsdTimer); vpOsdTimer = null;
+    clearTimeout(vpSeekToastTimer); vpSeekToastTimer = null;
+    if (hlsInst) {
+      try { hlsInst.destroy(); } catch (e) {}
+      hlsInst = null;
+    }
+    var v = $('player-video');
+    if (v) {
+      try { v.pause(); } catch (e) {}
+      v.removeAttribute('src');
+      try { v.load(); } catch (e) {}
+      v.hidden = true;
+    }
+    $('vp-osd').hidden = true;
+    $('vp-seek-toast').hidden = true;
+    closeVpMenu();
+  }
+
+  function closeVpMenu() {
+    vpMenuOpen = false;
+    $('vp-menu-bg').hidden = true;
+    $('vp-menu-list').innerHTML = '';
+    if (playerMode === 'video') showVpOsd(true);
+  }
+
+  function openVpMenu(title, items) {
+    vpMenuOpen = true;
+    clearTimeout(vpOsdTimer);
+    $('vp-menu-title').textContent = title;
+    var box = $('vp-menu-list');
+    box.innerHTML = '';
+    var focusEl = null;
+    for (var i = 0; i < items.length; i++) {
+      (function (it) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'vp-menu-item focusable' + (it.active ? ' active' : '');
+        var sp1 = document.createElement('span');
+        sp1.textContent = it.label;
+        var sp2 = document.createElement('span');
+        sp2.textContent = it.active ? '✓' : (it.sub || '');
+        b.appendChild(sp1);
+        b.appendChild(sp2);
+        b.addEventListener('click', function () {
+          it.onPick();
+          closeVpMenu();
+        });
+        box.appendChild(b);
+        if (it.active && !focusEl) focusEl = b;
+      })(items[i]);
+    }
+    $('vp-menu-bg').hidden = false;
+    setFocus(focusEl || box.firstChild);
+  }
+
+  function updateVpTrackButtons() {
+    var aBtn = $('vp-audio');
+    var qBtn = $('vp-qual');
+    var eBtn = $('vp-ep');
+    if (hlsInst && hlsInst.audioTracks && hlsInst.audioTracks.length > 1) {
+      var curA = hlsInst.audioTrack >= 0 ? hlsInst.audioTrack : 0;
+      var aLabel = vpAudioNames[curA] || (hlsInst.audioTracks[curA] && hlsInst.audioTracks[curA].name) || ('Дорожка ' + (curA + 1));
+      aBtn.textContent = '🔊 ' + aLabel.slice(0, 22);
+      aBtn.hidden = false;
+    } else {
+      aBtn.hidden = true;
+    }
+    if (hlsInst && hlsInst.levels && hlsInst.levels.length > 1) {
+      var curL = hlsInst.currentLevel;
+      var qLabel = curL < 0 ? 'Авто' : ((hlsInst.levels[curL] && hlsInst.levels[curL].height) ? (hlsInst.levels[curL].height + 'p') : ('Q' + (curL + 1)));
+      qBtn.textContent = 'HD ' + qLabel;
+      qBtn.hidden = false;
+    } else {
+      qBtn.hidden = true;
+    }
+    if (vpSeasons && vpSeasons.length) {
+      var sObj = vpSeasons[vpCurSeasonIdx] || vpSeasons[0];
+      var eObj = sObj && sObj.episodes ? sObj.episodes[vpCurEpIdx] : null;
+      eBtn.textContent = '📺 С' + sObj.season + ' · Е' + (eObj ? eObj.episode : (vpCurEpIdx + 1));
+      eBtn.hidden = false;
+    } else {
+      eBtn.hidden = true;
+    }
+  }
+
+  function startHlsStream(hlsUrl, titleText, subText, audioNames, resumeSec) {
+    destroyHls();
+    playerMode = 'video';
+    vpAudioNames = Array.isArray(audioNames) ? audioNames : [];
+    $('player-bar').hidden = true;
+    $('player-frame').hidden = true;
+    $('player-frame').src = 'about:blank';
+    hidePlayerStatus();
+
+    var v = $('player-video');
+    v.hidden = false;
+    $('vp-title').textContent = titleText || '';
+    $('vp-sub').textContent = subText || 'COLLAPS · Прямой поток';
+    updateVpClock();
+    vpClockTimer = setInterval(updateVpClock, 15000);
+    vpPosTimer = setInterval(saveVideoPos, 5000);
+
+    var seekDone = false;
+    function applyResume() {
+      if (seekDone) return;
+      seekDone = true;
+      if (resumeSec && resumeSec > 10 && isFinite(v.duration) && resumeSec < v.duration - 20) {
+        v.currentTime = resumeSec;
+        showVpSeekToast('Продолжаем с ' + fmtTime(resumeSec));
+      }
+      v.play().catch(function () {});
+      updateVpTrackButtons();
+      showVpOsd(true);
+    }
+
+    if (window.Hls && window.Hls.isSupported()) {
+      hlsInst = new window.Hls({
+        enableWorker: false,
+        maxBufferLength: 30,
+        maxMaxBufferLength: 60,
+        startLevel: -1
+      });
+      hlsInst.loadSource(hlsUrl);
+      hlsInst.attachMedia(v);
+      hlsInst.on(window.Hls.Events.MANIFEST_PARSED, function () {
+        updateVpTrackButtons();
+        v.play().catch(function () {});
+      });
+      hlsInst.on(window.Hls.Events.AUDIO_TRACKS_UPDATED, updateVpTrackButtons);
+      hlsInst.on(window.Hls.Events.AUDIO_TRACK_SWITCHED, updateVpTrackButtons);
+      hlsInst.on(window.Hls.Events.LEVEL_SWITCHED, updateVpTrackButtons);
+      hlsInst.on(window.Hls.Events.ERROR, function (ev, data) {
+        if (!data || !data.fatal) return;
+        if (data.type === window.Hls.ErrorTypes.NETWORK_ERROR) {
+          hlsInst.startLoad();
+        } else if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR) {
+          hlsInst.recoverMediaError();
+        } else {
+          // Fatal error: show status or fallback
+          destroyHls();
+          if (activePlayerSources.length) {
+            startIframeFallback();
+          } else {
+            playerMode = 'status';
+            showPlayerStatus('Ошибка воспроизведения потока', 'Попробуйте открыть снова или выбрать другой фильм.');
+            setFocus($('player-status-back'));
+          }
+        }
+      });
+    } else if (v.canPlayType('application/vnd.apple.mpegurl')) {
+      v.src = hlsUrl;
+    } else {
+      startIframeFallback();
+      return;
+    }
+
+    v.onloadedmetadata = applyResume;
+    v.ontimeupdate = updateVpUi;
+    v.onplay = updateVpUi;
+    v.onpause = updateVpUi;
+    v.onended = function () {
+      if (vpSeasons && vpSeasons.length) {
+        var sObj = vpSeasons[vpCurSeasonIdx];
+        if (sObj && vpCurEpIdx + 1 < sObj.episodes.length) {
+          vpCurEpIdx++;
+          playCurrentEpisode(0);
+          return;
+        }
+        if (vpCurSeasonIdx + 1 < vpSeasons.length) {
+          vpCurSeasonIdx++;
+          vpCurEpIdx = 0;
+          playCurrentEpisode(0);
+          return;
+        }
+      }
+      showVpOsd(true);
+    };
+    showVpOsd(true);
+  }
+
+  function playCurrentEpisode(resumeSec) {
+    if (!vpSeasons || !vpSeasons.length || !activePlayerRow) return;
+    var sObj = vpSeasons[vpCurSeasonIdx] || vpSeasons[0];
+    var ep = (sObj.episodes && sObj.episodes[vpCurEpIdx]) || (sObj.episodes && sObj.episodes[0]);
+    if (!ep || !ep.hls) return;
+    var sub = 'Сезон ' + sObj.season + ' · Серия ' + ep.episode + ' · COLLAPS';
+    startHlsStream(ep.hls, activePlayerRow.title || ep.title, sub, ep.audioNames || [], resumeSec || 0);
+  }
 
   function watchUrlFor(row, mirrorIdx) {
     var base = mirrors[mirrorIdx % mirrors.length];
@@ -859,14 +1194,11 @@
           list.push({
             type: String(it.type || 'PLAYER').toUpperCase(),
             quality: it.quality ? String(it.quality) : '',
-            translation: (it.translation && it.translation !== 'Не указано') ? String(it.translation) : '',
             url: u
           });
         }
         list.sort(function (a, b) {
-          var pa = BALANCER_PRIORITY[a.type] || 50;
-          var pb = BALANCER_PRIORITY[b.type] || 50;
-          return pa - pb;
+          return (BALANCER_PRIORITY[a.type] || 50) - (BALANCER_PRIORITY[b.type] || 50);
         });
         if (list.length) return list;
         return fetchBalancerSources(kpId, apiIdx + 1);
@@ -876,18 +1208,22 @@
       });
   }
 
-  function applyActivePlayerSource() {
+  function startIframeFallback() {
     if (!activePlayerRow) return;
+    playerMode = 'iframe';
+    $('player-bar').hidden = false;
+    $('player-frame').hidden = false;
     var sw = $('player-switch-mirror');
     if (!activePlayerSources.length) {
+      playerMode = 'status';
+      $('player-bar').hidden = true;
+      $('player-frame').hidden = true;
       $('player-frame').src = 'about:blank';
-      $('player-title').textContent = (activePlayerRow.title || '') + ' · нет источников';
-      sw.textContent = 'Повторить поиск';
       showPlayerStatus(
         'Видеопоток пока не найден',
         'Для «' + (activePlayerRow.title || '') + '» пока нет доступных плееров у балансеров (возможно, фильм ещё идёт в кино). Нажмите «← Назад» и выберите другой фильм.'
       );
-      setFocus($('player-back'));
+      setFocus($('player-status-back'));
       return;
     }
     var src = activePlayerSources[activeSourceIdx % activePlayerSources.length];
@@ -902,34 +1238,88 @@
     setFocus($('player-back'));
   }
 
+  function resolveViaLocalHelper(kpId) {
+    return new Promise(function (resolve) {
+      var done = false;
+      var t = setTimeout(function () { if (!done) { done = true; resolve(null); } }, 14000);
+      fetch(LOCAL_HELPER + '/api/mr/kw/resolve?kp=' + encodeURIComponent(String(kpId)))
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (d) {
+          if (!done) { done = true; clearTimeout(t); resolve(d); }
+        })
+        .catch(function () {
+          if (!done) { done = true; clearTimeout(t); resolve(null); }
+        });
+    });
+  }
+
   function openPlayer(row) {
+    destroyHls();
     activePlayerRow = row;
     activePlayerSources = [];
     activeSourceIdx = 0;
+    vpSeasons = null;
+    vpCurSeasonIdx = 0;
+    vpCurEpIdx = 0;
     var seq = ++playerReqSeq;
     pushHistory(row);
+    playerMode = 'status';
+    $('player-bar').hidden = true;
+    $('player-frame').hidden = true;
     $('player-frame').src = 'about:blank';
-    $('player-title').textContent = (row.title || '') + ' · поиск плеера…';
-    $('player-switch-mirror').textContent = 'Сменить источник';
-    showPlayerStatus('Поиск видеопотоков…', 'Загружаем доступные плееры для «' + (row.title || '') + '»');
+    showPlayerStatus('Поиск видеопотока…', 'Подключаем прямой TV-плеер для «' + (row.title || '') + '»');
     $('player-overlay').hidden = false;
-    setFocus($('player-back'));
+    setFocus($('player-status-back'));
 
-    fetchBalancerSources(row.id, 0).then(function (list) {
+    var savedPos = loadVideoPos(row);
+    resolveViaLocalHelper(row.id).then(function (res) {
       if (seq !== playerReqSeq || !activePlayerRow) return;
-      activePlayerSources = list;
-      activeSourceIdx = 0;
-      applyActivePlayerSource();
+      if (res && Array.isArray(res.sources)) activePlayerSources = res.sources;
+      if (res && res.direct) {
+        if (res.isSeries && Array.isArray(res.seasons) && res.seasons.length) {
+          vpSeasons = res.seasons;
+          if (savedPos && typeof savedPos.s === 'number' && vpSeasons[savedPos.s]) {
+            vpCurSeasonIdx = savedPos.s;
+            if (typeof savedPos.e === 'number' && vpSeasons[vpCurSeasonIdx].episodes[savedPos.e]) {
+              vpCurEpIdx = savedPos.e;
+            }
+          }
+          playCurrentEpisode(savedPos ? savedPos.t : 0);
+          return;
+        }
+        if (res.hls) {
+          startHlsStream(res.hls, row.title || '', 'COLLAPS · Прямой поток · Управление с пульта', res.audioNames || [], savedPos ? savedPos.t : 0);
+          return;
+        }
+      }
+      // Fallback: if helper returned sources without direct HLS, or helper unavailable (desktop browser)
+      if (activePlayerSources.length) {
+        startIframeFallback();
+      } else if (res && res.ok === false && res.error === 'no_api') {
+        startIframeFallback();
+      } else {
+        fetchBalancerSources(row.id, 0).then(function (list) {
+          if (seq !== playerReqSeq || !activePlayerRow) return;
+          activePlayerSources = list;
+          activeSourceIdx = 0;
+          startIframeFallback();
+        });
+      }
     });
   }
 
   function closePlayer() {
     playerReqSeq++;
+    destroyHls();
+    playerMode = 'none';
     $('player-overlay').hidden = true;
+    $('player-bar').hidden = true;
+    $('player-frame').hidden = true;
     hidePlayerStatus();
     $('player-frame').src = 'about:blank';
     activePlayerRow = null;
     activePlayerSources = [];
+    vpSeasons = null;
     try { window.focus(); } catch (e) {}
     if (activeDetailRow && !$('detail-backdrop').hidden) {
       setFocus($('detail-watch'));
@@ -938,6 +1328,26 @@
     } else {
       setFocus(document.querySelector('.nav-btn[aria-current="page"]') || document.querySelector('.nav-btn'));
     }
+  }
+
+  function exitApp() {
+    destroyHls();
+    try {
+      fetch(LOCAL_HELPER + '/api/mr/kw/exit', { method: 'POST' }).catch(function () {});
+    } catch (e) {}
+    try {
+      var img = new Image();
+      img.src = LOCAL_HELPER + '/api/mr/kw/exit?t=' + Date.now();
+    } catch (e) {}
+    setTimeout(function () {
+      if (window.webOSSystem && typeof window.webOSSystem.platformBack === 'function') {
+        window.webOSSystem.platformBack();
+      } else if (window.PalmSystem && typeof window.PalmSystem.platformBack === 'function') {
+        window.PalmSystem.platformBack();
+      } else {
+        try { window.close(); } catch (e) {}
+      }
+    }, 180);
   }
 
   // Section switching
@@ -963,7 +1373,12 @@
   var currentFocus = null;
 
   function getScopeRoot() {
-    if (!$('player-overlay').hidden) return $('player-bar');
+    if (!$('player-overlay').hidden) {
+      if (vpMenuOpen) return $('vp-menu-list');
+      if (playerMode === 'status') return $('player-status');
+      if (playerMode === 'video') return $('vp-controls');
+      return $('player-bar');
+    }
     if (!$('detail-backdrop').hidden) return $('detail-backdrop');
     return document.body;
   }
@@ -1031,7 +1446,11 @@
   }
 
   function handleBack() {
-    if (!$('player-overlay').hidden) { closePlayer(); return; }
+    if (!$('player-overlay').hidden) {
+      if (vpMenuOpen) { closeVpMenu(); return; }
+      closePlayer();
+      return;
+    }
     if (!$('detail-backdrop').hidden) { closeDetail(); return; }
     if (activeSection === 'catalog' && !$('genre-drawer').hidden) {
       $('genre-drawer').hidden = true;
@@ -1045,11 +1464,7 @@
       switchSection('home');
       setFocus(document.querySelector('.nav-btn[data-section="home"]'));
     } else {
-      if (window.webOSSystem && typeof window.webOSSystem.platformBack === 'function') {
-        window.webOSSystem.platformBack();
-      } else if (window.PalmSystem && typeof window.PalmSystem.platformBack === 'function') {
-        window.PalmSystem.platformBack();
-      }
+      exitApp();
     }
   }
 
@@ -1065,6 +1480,53 @@
       handleBack();
       return;
     }
+
+    // Native Video Player remote control (Play/Pause/Seek/OSD/Menu)
+    if (!$('player-overlay').hidden && playerMode === 'video') {
+      if (code === 415 || code === 19 || code === 179 || key === ' ' || key === 'MediaPlayPause') {
+        e.preventDefault(); toggleVpPlay(); return;
+      }
+      if (code === 413) { // Stop
+        e.preventDefault(); closePlayer(); return;
+      }
+      if (code === 412) { // Rewind
+        e.preventDefault(); seekVpBy(-10); return;
+      }
+      if (code === 417) { // FastForward
+        e.preventDefault(); seekVpBy(10); return;
+      }
+      if (vpMenuOpen) {
+        if (key === 'ArrowDown' || code === 40) { e.preventDefault(); moveFocus('down'); return; }
+        if (key === 'ArrowUp' || code === 38) { e.preventDefault(); moveFocus('up'); return; }
+        if (key === 'Enter' || code === 13) {
+          if (currentFocus && currentFocus.tagName === 'BUTTON') { e.preventDefault(); currentFocus.click(); }
+          return;
+        }
+        return;
+      }
+      if (!vpOsdVisible) {
+        if (key === 'ArrowRight' || code === 39) { e.preventDefault(); seekVpBy(10); return; }
+        if (key === 'ArrowLeft' || code === 37) { e.preventDefault(); seekVpBy(-10); return; }
+        if (key === 'Enter' || code === 13) { e.preventDefault(); toggleVpPlay(); return; }
+        if (key === 'ArrowUp' || code === 38 || key === 'ArrowDown' || code === 40) {
+          e.preventDefault(); showVpOsd(true); return;
+        }
+        return;
+      } else {
+        // OSD is visible: arrows move between buttons, Up hides OSD
+        if (key === 'ArrowUp' || code === 38) { e.preventDefault(); hideVpOsd(); return; }
+        if (key === 'ArrowRight' || code === 39) { e.preventDefault(); showVpOsd(false); moveFocus('right'); return; }
+        if (key === 'ArrowLeft' || code === 37) { e.preventDefault(); showVpOsd(false); moveFocus('left'); return; }
+        if (key === 'ArrowDown' || code === 40) { e.preventDefault(); showVpOsd(false); return; }
+        if (key === 'Enter' || code === 13) {
+          if (currentFocus && currentFocus.tagName === 'BUTTON') { e.preventDefault(); currentFocus.click(); }
+          else toggleVpPlay();
+          return;
+        }
+        return;
+      }
+    }
+
     if (key === 'ArrowRight' || code === 39) {
       if (inInput && $('search-input').selectionStart < $('search-input').value.length) return;
       e.preventDefault(); moveFocus('right');
@@ -1095,7 +1557,7 @@
   });
 
   // Event bindings
-  var navBtns = document.querySelectorAll('.nav-btn');
+  var navBtns = document.querySelectorAll('.nav-btn[data-section]');
   for (var ni = 0; ni < navBtns.length; ni++) {
     (function (b) {
       b.addEventListener('click', function () {
@@ -1104,6 +1566,7 @@
       });
     })(navBtns[ni]);
   }
+  $('nav-exit-btn').addEventListener('click', exitApp);
 
   $('hero-watch-btn').addEventListener('click', function () { if (heroRow) openPlayer(heroRow); });
   $('hero-info-btn').addEventListener('click', function () { if (heroRow) openDetail(heroRow); });
@@ -1117,11 +1580,90 @@
   $('detail-close').addEventListener('click', closeDetail);
 
   $('player-back').addEventListener('click', closePlayer);
+  $('player-status-back').addEventListener('click', closePlayer);
+  $('vp-back').addEventListener('click', closePlayer);
+  $('vp-play').addEventListener('click', toggleVpPlay);
+  $('vp-rw').addEventListener('click', function () { seekVpBy(-30); });
+  $('vp-ff').addEventListener('click', function () { seekVpBy(30); });
+  $('vp-progress-wrap').addEventListener('click', function (e) {
+    var v = $('player-video');
+    if (!v || !isFinite(v.duration) || v.duration <= 0) return;
+    var r = $('vp-progress-wrap').getBoundingClientRect();
+    var pct = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+    v.currentTime = pct * v.duration;
+    updateVpUi();
+    showVpOsd(false);
+  });
+  $('player-video').addEventListener('click', function () {
+    if (vpOsdVisible) toggleVpPlay();
+    else showVpOsd(true);
+  });
+  $('vp-audio').addEventListener('click', function () {
+    if (!hlsInst || !hlsInst.audioTracks || !hlsInst.audioTracks.length) return;
+    var items = [];
+    for (var i = 0; i < hlsInst.audioTracks.length; i++) {
+      (function (idx) {
+        var tr = hlsInst.audioTracks[idx];
+        var lbl = vpAudioNames[idx] || (tr && tr.name) || ('Дорожка ' + (idx + 1));
+        items.push({
+          label: lbl,
+          active: hlsInst.audioTrack === idx,
+          onPick: function () {
+            hlsInst.audioTrack = idx;
+            updateVpTrackButtons();
+            showVpSeekToast('🔊 ' + lbl);
+          }
+        });
+      })(i);
+    }
+    openVpMenu('Выбор озвучки', items);
+  });
+  $('vp-qual').addEventListener('click', function () {
+    if (!hlsInst || !hlsInst.levels || !hlsInst.levels.length) return;
+    var items = [{
+      label: 'Авто (рекомендуется)',
+      active: hlsInst.currentLevel < 0,
+      onPick: function () { hlsInst.currentLevel = -1; updateVpTrackButtons(); showVpSeekToast('HD Авто'); }
+    }];
+    for (var i = hlsInst.levels.length - 1; i >= 0; i--) {
+      (function (idx) {
+        var lv = hlsInst.levels[idx];
+        var lbl = lv.height ? (lv.height + 'p') : ('Качество ' + (idx + 1));
+        items.push({
+          label: lbl,
+          active: hlsInst.currentLevel === idx,
+          onPick: function () { hlsInst.currentLevel = idx; updateVpTrackButtons(); showVpSeekToast('HD ' + lbl); }
+        });
+      })(i);
+    }
+    openVpMenu('Выбор качества', items);
+  });
+  $('vp-ep').addEventListener('click', function () {
+    if (!vpSeasons || !vpSeasons.length) return;
+    var items = [];
+    for (var si = 0; si < vpSeasons.length; si++) {
+      var sObj = vpSeasons[si];
+      for (var ei = 0; ei < sObj.episodes.length; ei++) {
+        (function (sIdx, eIdx, sNum, epObj) {
+          items.push({
+            label: 'Сезон ' + sNum + ' · Серия ' + epObj.episode,
+            active: sIdx === vpCurSeasonIdx && eIdx === vpCurEpIdx,
+            onPick: function () {
+              vpCurSeasonIdx = sIdx;
+              vpCurEpIdx = eIdx;
+              playCurrentEpisode(0);
+            }
+          });
+        })(si, ei, sObj.season, sObj.episodes[ei]);
+      }
+    }
+    openVpMenu('Выбор серии', items);
+  });
   $('player-bar').addEventListener('mouseover', function () {
     try { window.focus(); } catch (e) {}
   });
   $('player-frame').addEventListener('load', function () {
-    if (!$('player-overlay').hidden) {
+    if (!$('player-overlay').hidden && playerMode === 'iframe') {
       try { window.focus(); } catch (e) {}
       setFocus($('player-back'));
     }
@@ -1133,7 +1675,7 @@
       return;
     }
     activeSourceIdx = (activeSourceIdx + 1) % activePlayerSources.length;
-    applyActivePlayerSource();
+    startIframeFallback();
   });
   $('player-ext').addEventListener('click', function () {
     if (!activePlayerRow) return;
@@ -1217,7 +1759,8 @@
 
   // Load remote shelves & mirrors config
   function loadRemoteData() {
-    fetch('../kp-shelves.json')
+    var base = IS_LOCAL_APP ? REMOTE_BASE : '../';
+    fetch(base + 'kp-shelves.json')
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (d) {
         if (d && (d.movies || d.top250)) {
@@ -1227,7 +1770,7 @@
       })
       .catch(function () {});
 
-    fetch('../config.json')
+    fetch(base + 'config.json')
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (cfg) {
         if (cfg && Array.isArray(cfg.watchMirrors) && cfg.watchMirrors.length) {
