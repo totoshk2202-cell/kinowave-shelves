@@ -4,7 +4,7 @@
   var POSTER_OWNER = 'totoshk2202-cell';
   var IS_LOCAL_APP = (location.protocol === 'file:' || location.hostname === '127.0.0.1');
   var REMOTE_BASE = 'https://totoshk2202-cell.github.io/kinowave-shelves/';
-  var LOCAL_HELPER = 'http://127.0.0.1:41289';
+  var LOCAL_HELPER = 'http://127.0.0.1:8765';
   var DEFAULT_MIRRORS = [
     'https://kinokino.win',
     'https://www.sspoisk.ru',
