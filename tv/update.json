@@ -1,0 +1,12 @@
+{
+    "apkFallbackUrls":  [
+
+                        ],
+    "versionCode":  4,
+    "apkUrl":  "https://github.com/totoshk2202-cell/naiti-film-posters-0/releases/download/tv-v1.0.3/KinoWave-TV-1.0.3-universal.apk",
+    "catalogUrl":  "https://totoshk2202-cell.github.io/kinowave-shelves/tv/catalog-250k.bin",
+    "notes":  "Встроенное OTA-обновление APK с пульта и фоновое обновление каталога.",
+    "versionName":  "1.0.3",
+    "shelvesUrl":  "https://totoshk2202-cell.github.io/kinowave-shelves/kp-shelves.json",
+    "catalogVersion":  1
+}
